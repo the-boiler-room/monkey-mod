@@ -752,6 +752,8 @@ extern	cvar_t	*developer;
 extern	cvar_t	*g_vehicle_test;
 
 extern	cvar_t	*dm_locational_damage;
+extern	cvar_t	*dm_ragdoll_corpses;
+extern	cvar_t	*dm_gore;
 
 extern	cvar_t	*showlights;
 

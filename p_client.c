@@ -476,7 +476,15 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 
 	self->maxs[2] = -8;
 
-//	self->solid = SOLID_NOT;
+	if (dm_ragdoll_corpses && dm_ragdoll_corpses->value)
+	{
+		self->solid = SOLID_NOT;
+		self->takedamage = DAMAGE_NO;
+	}
+	else
+	{
+		self->takedamage = DAMAGE_YES;
+	}
 	self->svflags |= SVF_DEADMONSTER;
 
 	if (!self->deadflag && (self->health + damage > 0))
@@ -558,7 +566,8 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 	if (damage >= 50 && self->health < -30 && !inflictor->client)
 	{	// gib
 		GibEntity( self, inflictor, damage );
-		self->s.renderfx2 |= RF2_ONLY_PARENTAL_LOCKED;
+		if (!dm_ragdoll_corpses || !dm_ragdoll_corpses->value)
+			self->s.renderfx2 |= RF2_ONLY_PARENTAL_LOCKED;
 	}
 
 	{	// normal death
@@ -1010,8 +1019,16 @@ void CopyToBodyQue (edict_t *ent)
 
 	body->svflags &= ~SVF_NOCLIENT;
 
-	// Ridah so we can shoot the body
-	body->svflags |= (SVF_MONSTER | SVF_DEADMONSTER);
+	if (dm_ragdoll_corpses && dm_ragdoll_corpses->value)
+	{
+		body->svflags &= ~(SVF_MONSTER | SVF_DEADMONSTER);
+		body->solid = SOLID_NOT;
+	}
+	else
+	{
+		// Ridah so we can shoot the body
+		body->svflags |= (SVF_MONSTER | SVF_DEADMONSTER);
+	}
 
 	body->cast_info.scale = 1.0;
 
@@ -1025,7 +1042,7 @@ void CopyToBodyQue (edict_t *ent)
 	body->deadflag = ent->deadflag;
 
 	body->die = body_die;
-	body->takedamage = DAMAGE_YES;
+	body->takedamage = (dm_ragdoll_corpses && dm_ragdoll_corpses->value) ? DAMAGE_NO : DAMAGE_YES;
 
 	body->take_cover_time = body->s.origin[2];
 	body->timestamp = level.time;

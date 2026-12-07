@@ -372,6 +372,167 @@ dflags		these flags are used to control how T_Damage works
 ============
 */
 
+static void MP_RaisePartSkin (edict_t *targ, int part, int sub_start, int sub_end, int level)
+{
+	int s;
+	if (part < 0 || part >= 3)
+		return;
+	for (s = sub_start; s <= sub_end && s < MAX_MODELPART_OBJECTS; s++)
+	{
+		if (targ->s.model_parts[part].skinnum[s] < (byte)level)
+			targ->s.model_parts[part].skinnum[s] = (byte)level;
+	}
+}
+
+static void MP_ApplyCosmeticGore (edict_t *targ, int take, vec3_t point, vec3_t dir, int mod, int mdx_part, int mdx_subobject)
+{
+	int			part = mdx_part;
+	int			sub = mdx_subobject;
+	int			explosive;
+	int			hp, level;
+	int			dismember_part = -1;
+	int			dismember_mask = 0;
+	byte		old_inv;
+	(void)dir;
+
+	if (!deathmatch_value || !dm_gore || !dm_gore->value || !targ || !targ->client ||
+		targ->s.modelindex != 255 || take <= 0)
+		return;
+
+	explosive = (mod == MOD_ROCKET || mod == MOD_R_SPLASH ||
+		mod == MOD_GRENADE || mod == MOD_G_SPLASH ||
+		mod == MOD_HANDGRENADE || mod == MOD_HG_SPLASH ||
+		mod == MOD_EXPLOSIVE || mod == MOD_BARREL ||
+		mod == MOD_BOMB || mod == MOD_HELD_GRENADE);
+
+	if (part < 0 || part > PART_BODY)
+	{
+		float height = targ->maxs[2] - targ->mins[2];
+		float frac = (height > 1.0f) ? ((point[2] - (targ->s.origin[2] + targ->mins[2])) / height) : 0.6f;
+		vec3_t right, delta;
+		float side;
+
+		if (frac >= 0.72f)
+			part = PART_HEAD;
+		else if (frac < 0.44f)
+			part = PART_LEGS;
+		else
+			part = PART_BODY;
+
+		AngleVectors (targ->s.angles, NULL, right, NULL);
+		VectorSubtract (point, targ->s.origin, delta);
+		side = DotProduct (delta, right);
+		if (side > 4.0f)
+			sub = 4;
+		else if (side < -4.0f)
+			sub = 1;
+		else
+			sub = 0;
+	}
+
+	if (sub < 0 || sub >= MAX_MODELPART_OBJECTS)
+		sub = 0;
+
+	hp = (int)targ->s.model_parts[part].hitpoints[sub] + take;
+	if (hp > 255)
+		hp = 255;
+	targ->s.model_parts[part].hitpoints[sub] = (byte)hp;
+
+	level = (targ->health <= 35 || hp >= 45) ? 2 : 1;
+
+	if (part == PART_HEAD)
+	{
+		MP_RaisePartSkin (targ, PART_HEAD, 0, MAX_MODELPART_OBJECTS - 1, level);
+	}
+	else
+	{
+		if (sub >= 1 && sub <= 3)
+			MP_RaisePartSkin (targ, part, 1, 3, level);
+		else if (sub >= 4 && sub <= 6)
+			MP_RaisePartSkin (targ, part, 4, 6, level);
+		else
+			MP_RaisePartSkin (targ, part, 0, 0, level);
+	}
+
+	if (explosive)
+	{
+		MP_RaisePartSkin (targ, PART_HEAD, 0, MAX_MODELPART_OBJECTS - 1, 1);
+		MP_RaisePartSkin (targ, PART_LEGS, 0, MAX_MODELPART_OBJECTS - 1, 1);
+		MP_RaisePartSkin (targ, PART_BODY, 0, MAX_MODELPART_OBJECTS - 1, 1);
+	}
+
+	if (targ->health <= 0 && mod != MOD_BLACKJACK && mod != MOD_CROWBAR && mod != MOD_FLAMETHROWER &&
+		(take >= 25 || targ->health <= -15 || explosive))
+	{
+		if (part == PART_HEAD)
+		{
+			dismember_part = PART_HEAD;
+			dismember_mask = (1 << 0) | (1 << 1);
+		}
+		else if (sub >= 1 && sub <= 3)
+		{
+			dismember_part = part;
+			dismember_mask = (1 << 1) | (1 << 2) | (1 << 3);
+		}
+		else if (sub >= 4 && sub <= 6)
+		{
+			dismember_part = part;
+			dismember_mask = (1 << 4) | (1 << 5) | (1 << 6);
+		}
+		else if (explosive)
+		{
+			switch (rand() % 5)
+			{
+			case 0:
+				dismember_part = PART_HEAD;
+				dismember_mask = (1 << 0) | (1 << 1);
+				break;
+			case 1:
+				dismember_part = PART_BODY;
+				dismember_mask = (1 << 1) | (1 << 2) | (1 << 3);
+				break;
+			case 2:
+				dismember_part = PART_BODY;
+				dismember_mask = (1 << 4) | (1 << 5) | (1 << 6);
+				break;
+			case 3:
+				dismember_part = PART_LEGS;
+				dismember_mask = (1 << 1) | (1 << 2) | (1 << 3);
+				break;
+			default:
+				dismember_part = PART_LEGS;
+				dismember_mask = (1 << 4) | (1 << 5) | (1 << 6);
+				break;
+			}
+		}
+
+		if (dismember_part >= 0)
+		{
+			old_inv = targ->s.model_parts[dismember_part].invisible_objects;
+			targ->s.model_parts[dismember_part].invisible_objects |= (byte)dismember_mask;
+			if (dismember_part == PART_HEAD)
+			{
+				if (targ->s.model_parts[PART_CIGAR].modelindex)
+					targ->s.model_parts[PART_CIGAR].invisible_objects = (1 << 0) | (1 << 1);
+				if (targ->s.model_parts[PART_HAT].modelindex)
+					targ->s.model_parts[PART_HAT].invisible_objects = (1 << 0) | (1 << 1);
+			}
+			if (targ->s.model_parts[dismember_part].invisible_objects != old_inv)
+			{
+				gi.WriteByte (svc_temp_entity);
+				gi.WriteByte (TE_GIBS);
+				gi.WritePosition (point);
+				gi.WriteDir (vec3_origin);
+				gi.WriteByte (6);
+				gi.WriteByte (0);
+				gi.WriteByte (8);
+				gi.WriteByte (120);
+				gi.multicast (targ->s.origin, MULTICAST_PVS);
+			}
+		}
+	}
+}
+
 void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir, vec3_t point, vec3_t normal, int damage, int knockback, int dflags, int mod)
 {
 	gclient_t	*client;
@@ -704,6 +865,8 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 		}
 
 		targ->health = targ->health - take;
+
+		MP_ApplyCosmeticGore (targ, take, sparkspoint, dir, mod, -1, 0);
 
 
 		if (targ->health <= 0)
@@ -1465,6 +1628,8 @@ void T_DamageMDX (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t d
 
 
 		targ->health = targ->health - take;
+
+		MP_ApplyCosmeticGore (targ, take, point, dir, mod, mdx_part, mdx_subobject);
 
 		// gi.dprintf ("health %d\n", targ->health);
 

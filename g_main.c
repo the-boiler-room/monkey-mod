@@ -76,6 +76,8 @@ cvar_t	*developer;
 cvar_t	*g_vehicle_test;
 
 cvar_t	*dm_locational_damage;
+cvar_t	*dm_ragdoll_corpses;
+cvar_t	*dm_gore;
 
 cvar_t	*showlights;
 

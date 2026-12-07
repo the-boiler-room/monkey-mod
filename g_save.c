@@ -311,6 +311,8 @@ void InitGame (void)
 	g_vehicle_test = gi.cvar ("g_vehicle_test", "0", CVAR_LATCH);	// Enables Hovercars for all players
 
 	dm_locational_damage = gi.cvar ("dm_locational_damage", "0", 0);
+	dm_ragdoll_corpses = gi.cvar ("dm_ragdoll_corpses", "1", CVAR_SERVERINFO);
+	dm_gore = gi.cvar ("dm_gore", "1", CVAR_SERVERINFO);
 
 	showlights =  gi.cvar ("showlights", "0", 0);
 
