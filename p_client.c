@@ -22,7 +22,7 @@ static void playerskin(int playernum, char *s)
 	if (strcmp(level.playerskins[playernum], s))
 	{
 		strncpy(level.playerskins[playernum], s, sizeof(level.playerskins[playernum]) - 1);
-		gi.configstring(CS_PLAYERSKINS + playernum, s);
+		gi.configstring(KPX_CS_PLAYERSKINS() + playernum, s);
 	}
 }
 
@@ -1215,9 +1215,9 @@ void PutClientInServer (edict_t *ent)
 		}
 	}
 
-	client->ps.pmove.origin[0] = spawn_origin[0]*8;
-	client->ps.pmove.origin[1] = spawn_origin[1]*8;
-	client->ps.pmove.origin[2] = spawn_origin[2]*8;
+	KPX_SetClientPmoveOrigin (client, spawn_origin);
+	client->kpx_pmove.velocity[0] = client->kpx_pmove.velocity[1] = client->kpx_pmove.velocity[2] = 0;
+	client->kpx_old_pmove = client->kpx_pmove;
 
 	if (((int)dmflags->value & DF_FIXED_FOV))
 	{
@@ -2288,39 +2288,95 @@ chasing:
 	client->ps.pmove.gravity = sv_gravity->value;
 	pm.s = client->ps.pmove;
 
-	for (i=0 ; i<3 ; i++)
+	if (kpx_active && kpx_PmoveEx)
 	{
-		pm.s.origin[i] = ent->s.origin[i]*8;
-		// make sure the velocity can overflow ("trigger_push" may exceed the limit) for back-compatibility (newer GCC may otherwise give 0x8000)
-		pm.s.velocity[i] = (int)(ent->velocity[i]*8);
+		int pm_org32[3];
+		int pm_vel32[3];
+
+		for (i=0 ; i<3 ; i++)
+		{
+			pm_org32[i] = KPX_FloatToCoord32 (ent->s.origin[i]);
+			pm_vel32[i] = KPX_FloatToCoord32 (ent->velocity[i]);
+			pm.s.origin[i] = KPX_ClampShort (pm_org32[i]);
+			pm.s.velocity[i] = KPX_ClampShort (pm_vel32[i]);
+		}
+
+		if (memcmp(&client->old_pmove, &pm.s, sizeof(pm.s)) ||
+			memcmp(client->kpx_old_pmove.origin, pm_org32, sizeof(pm_org32)) ||
+			memcmp(client->kpx_old_pmove.velocity, pm_vel32, sizeof(pm_vel32)))
+		{
+			pm.snapinitial = true;
+		}
+
+		pm.cmd = *ucmd;
+
+		pm.trace = PM_trace;	// adds default parms
+
+		pm.pointcontents = gi.pointcontents;
+
+		// perform a 32-bit KPX pmove
+		kpx_PmoveEx (&pm, pm_org32, pm_vel32);
+
+		// save results of pmove
+		client->ps.pmove = pm.s;
+		client->old_pmove = pm.s;
+		for (i=0 ; i<3 ; i++)
+		{
+			client->kpx_pmove.origin[i] = pm_org32[i];
+			client->kpx_pmove.velocity[i] = pm_vel32[i];
+			client->kpx_old_pmove.origin[i] = pm_org32[i];
+			client->kpx_old_pmove.velocity[i] = pm_vel32[i];
+			client->ps.pmove.origin[i] = KPX_ClampShort (pm_org32[i]);
+			client->ps.pmove.velocity[i] = KPX_ClampShort (pm_vel32[i]);
+			client->old_pmove.origin[i] = client->ps.pmove.origin[i];
+			client->old_pmove.velocity[i] = client->ps.pmove.velocity[i];
+		}
+
+		// JOSEPH 1-SEP-98
+		ent->footsteptype = pm.footsteptype;
+		
+		for (i=0 ; i<3 ; i++)
+		{
+			ent->s.origin[i] = pm_org32[i]*0.125f;
+			ent->velocity[i] = pm_vel32[i]*0.125f;
+		}
 	}
-
-	if (memcmp(&client->old_pmove, &pm.s, sizeof(pm.s)))
+	else
 	{
-		pm.snapinitial = true;
-//		gi.dprintf ("pmove changed!\n");
-	}
+		for (i=0 ; i<3 ; i++)
+		{
+			pm.s.origin[i] = ent->s.origin[i]*8;
+			// make sure the velocity can overflow ("trigger_push" may exceed the limit) for back-compatibility (newer GCC may otherwise give 0x8000)
+			pm.s.velocity[i] = (int)(ent->velocity[i]*8);
+		}
 
-	pm.cmd = *ucmd;
+		if (memcmp(&client->old_pmove, &pm.s, sizeof(pm.s)))
+		{
+			pm.snapinitial = true;
+//			gi.dprintf ("pmove changed!\n");
+		}
 
-	pm.trace = PM_trace;	// adds default parms
+		pm.cmd = *ucmd;
 
-	pm.pointcontents = gi.pointcontents;
+		pm.trace = PM_trace;	// adds default parms
 
-	// perform a pmove
-	gi.Pmove (&pm);
+		pm.pointcontents = gi.pointcontents;
 
-	// save results of pmove
-	client->ps.pmove = pm.s;
-	client->old_pmove = pm.s;
+		// perform a pmove
+		gi.Pmove (&pm);
 
-	// JOSEPH 1-SEP-98
-	ent->footsteptype = pm.footsteptype;
-	
-	for (i=0 ; i<3 ; i++)
-	{
-		ent->s.origin[i] = pm.s.origin[i]*0.125;
-		ent->velocity[i] = pm.s.velocity[i]*0.125;
+		// save results of pmove
+		client->ps.pmove = pm.s;
+		client->old_pmove = pm.s;
+
+		// JOSEPH 1-SEP-98
+		ent->footsteptype = pm.footsteptype;
+		
+		for (i=0 ; i<3 ; i++)
+		{
+			ent->s.origin[i] = pm.s.origin[i]*0.125;
+			ent->velocity[i] = pm.s.velocity[i]*0.125;
+		}
 	}
 
 	VectorCopy (pm.mins, ent->mins);

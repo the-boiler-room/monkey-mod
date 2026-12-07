@@ -420,7 +420,23 @@ typedef struct
 	vec3_t	angles;
 	float	deltayaw;
 } pushed_t;
-pushed_t	pushed[MAX_EDICTS], *pushed_p;
+pushed_t	*pushed = NULL, *pushed_p = NULL;
+int			pushed_cap = 0;
+
+static void G_EnsurePushedCapacity (int min_cap)
+{
+	int target = game.maxentities > min_cap ? game.maxentities : min_cap;
+	if (target < MAX_EDICTS)
+		target = MAX_EDICTS;
+	if (target > pushed_cap)
+	{
+		pushed_t *nbuf = (pushed_t *)realloc (pushed, (size_t)(target + 1) * sizeof(pushed_t));
+		if (!nbuf)
+			gi.error (ERR_FATAL, "G_EnsurePushedCapacity: out of memory (%i)", target);
+		pushed = nbuf;
+		pushed_cap = target;
+	}
+}
 
 edict_t	*obstacle;
 
@@ -633,6 +649,7 @@ void SV_Physics_Pusher (edict_t *ent)
 	// any moves or calling any think functions
 	// if the move is blocked, all moved objects will be backed out
 //retry:
+	G_EnsurePushedCapacity (MAX_EDICTS);
 	pushed_p = pushed;
 	for (part = ent ; part ; part=part->teamchain)
 	{
@@ -649,8 +666,8 @@ void SV_Physics_Pusher (edict_t *ent)
 			// END JOSEPH
 		}
 	}
-	if (pushed_p > &pushed[MAX_EDICTS])
-		gi.error (ERR_FATAL, "pushed_p > &pushed[MAX_EDICTS], memory corrupted");
+	if (pushed_p > &pushed[pushed_cap])
+		gi.error (ERR_FATAL, "pushed_p > &pushed[pushed_cap], memory corrupted");
 
 	if (part)
 	{

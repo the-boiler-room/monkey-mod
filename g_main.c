@@ -7,8 +7,13 @@
 game_locals_t	game;
 level_locals_t	level;
 game_import_t	gi;
-game_export_t	globals;
+game_export_ex_t globals_ex;
 spawn_temp_t	st;
+
+qboolean		kpx_active = false;
+kpx_game_limits_t kpx_limits;
+void			(*kpx_PmoveEx) (pmove_t *pmove, int origin32[3], int velocity32[3]) = NULL;
+int				kpx_num_flares = 0;
 
 int	sm_meat_index;
 int	snd_fry;
@@ -19,7 +24,7 @@ int meansOfDeath;
 edict_t		*g_edicts;
 
 int		num_object_bounds=0;
-object_bounds_t	*g_objbnds[MAX_OBJECT_BOUNDS];
+object_bounds_t	*g_objbnds[KPX_DEFAULT_MAX_OBJECT_BOUNDS];
 
 //cvar_t	*deathmatch;
 
@@ -176,6 +181,30 @@ int GetNumJuniors (void)
 	return level.num_light_sources;
 }
 
+static void KPX_InitStockLimits (void)
+{
+	kpx_limits.max_edicts = MAX_EDICTS;
+	kpx_limits.max_models = MAX_MODELS;
+	kpx_limits.max_sounds = MAX_SOUNDS;
+	kpx_limits.max_images = MAX_IMAGES;
+	kpx_limits.max_lightflares = MAX_LIGHTFLARES;
+	kpx_limits.max_juniors = MAX_JUNIOR_STRINGS;
+	kpx_limits.max_clients = MAX_CLIENTS;
+	kpx_limits.max_object_bounds = MAX_OBJECT_BOUNDS;
+	kpx_limits.coord_bits = 16;
+	kpx_limits.cs_models = CS_MODELS;
+	kpx_limits.cs_sounds = CS_SOUNDS;
+	kpx_limits.cs_images = CS_IMAGES;
+	kpx_limits.cs_modelskins = CS_MODELSKINS;
+	kpx_limits.cs_lights = CS_LIGHTS;
+	kpx_limits.cs_items = CS_ITEMS;
+	kpx_limits.cs_playerskins = CS_PLAYERSKINS;
+	kpx_limits.cs_lightflares = CS_LIGHTFLARES;
+	kpx_limits.cs_juniors = CS_JUNIORS;
+	kpx_limits.cs_general = CS_GENERAL;
+	kpx_limits.max_configstrings = MAX_CONFIGSTRINGS;
+}
+
 /*
 =================
 GetGameAPI
@@ -190,6 +219,10 @@ __attribute__((visibility("default")))
 game_export_t *GetGameAPI (game_import_t *import)
 {
 	gi = *import;
+
+	KPX_InitStockLimits ();
+	kpx_active = false;
+	kpx_PmoveEx = NULL;
 
 	globals.apiversion = GAME_API_VERSION;
 	globals.Init = InitGame;
@@ -223,6 +256,29 @@ game_export_t *GetGameAPI (game_import_t *import)
 	kpded2 = !strncmp(gi.cvar("version", "", 0)->string, "kpded", 5);
 
 	return &globals;
+}
+
+#if __linux__
+__attribute__((visibility("default")))
+#endif
+game_export_ex_t *GetGameAPIEx (game_import_ex_t *import_ex)
+{
+	if (!import_ex || import_ex->apiversion != GAME_API_VERSION_KPX ||
+		import_ex->struct_size < (int)sizeof(game_import_ex_t))
+		return NULL;
+
+	GetGameAPI (&import_ex->base);
+
+	kpx_limits = import_ex->limits;
+	kpx_active = true;
+	kpx_PmoveEx = import_ex->PmoveEx;
+
+	globals_ex.apiversion = GAME_API_VERSION_KPX;
+	globals_ex.struct_size = (int)sizeof(game_export_ex_t);
+	globals_ex.kpx_flags = GMF_KPX_LIMITS | GMF_KPX_COORD32;
+	globals_ex.client_pmove_ex_offset = (int)offsetof(gclient_t, kpx_pmove);
+
+	return &globals_ex;
 }
 
 #ifndef GAME_HARD_LINKED

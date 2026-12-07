@@ -9,6 +9,7 @@
 // because we define the full size ones in this file
 #define	GAME_INCLUDE
 #include "game.h"
+#include "kpx_game_api.h"
 
 #include "g_nav.h"
 
@@ -610,7 +611,8 @@ typedef struct
 extern	game_locals_t	game;
 extern	level_locals_t	level;
 extern	game_import_t	gi;
-extern	game_export_t	globals;
+extern	game_export_ex_t globals_ex;
+#define globals (globals_ex.base)
 extern	spawn_temp_t	st;
 
 extern	int	sm_meat_index;
@@ -1435,6 +1437,10 @@ struct gclient_s
 	int			historyHead;	// the head of the history queue
 	clientHistory_t	history[NUM_CLIENT_HISTORY]; // the history queue
 	clientHistory_t	saved;		// the client's saved position
+
+	/* KPX Layer B 32-bit 29.3 pmove state (must remain at the end of gclient_t for v3 ABI compatibility) */
+	kpx_pmove_coords_t	kpx_pmove;
+	kpx_pmove_coords_t	kpx_old_pmove;
 };
 
 
@@ -1801,7 +1807,29 @@ typedef struct
 // Ridah, object bounds data is now stored in a global array for indexing, to accomodate the save/loadgame system
 #define	MAX_OBJECT_BOUNDS	2048
 extern	int				num_object_bounds;
-extern	object_bounds_t	*g_objbnds[MAX_OBJECT_BOUNDS];
+extern	object_bounds_t	*g_objbnds[KPX_DEFAULT_MAX_OBJECT_BOUNDS];
+
+static __inline void KPX_SetClientPmoveOrigin (gclient_t *cl, const vec3_t org)
+{
+	int i;
+	for (i = 0; i < 3; i++)
+	{
+		int c = KPX_FloatToCoord32 (org[i]);
+		cl->kpx_pmove.origin[i] = c;
+		cl->ps.pmove.origin[i] = KPX_ClampShort (c);
+	}
+}
+
+static __inline void KPX_SetClientPmoveVelocity (gclient_t *cl, const vec3_t vel)
+{
+	int i;
+	for (i = 0; i < 3; i++)
+	{
+		int c = KPX_FloatToCoord32 (vel[i]);
+		cl->kpx_pmove.velocity[i] = c;
+		cl->ps.pmove.velocity[i] = KPX_ClampShort (c);
+	}
+}
 
 
 extern char maplist[1024][32];

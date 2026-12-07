@@ -252,7 +252,16 @@ void InitGame (void)
 //	coop = gi.cvar ("coop", "0", CVAR_LATCH);
 
 	// JOSEPH 16-OCT-98
-	maxentities = gi.cvar ("maxentities", /*"1024"*/"2048", CVAR_LATCH);
+	if (kpx_active)
+	{
+		char default_maxent[16];
+		Com_sprintf(default_maxent, sizeof(default_maxent), "%i", kpx_limits.max_edicts);
+		maxentities = gi.cvar ("maxentities", default_maxent, CVAR_LATCH);
+	}
+	else
+	{
+		maxentities = gi.cvar ("maxentities", /*"1024"*/"2048", CVAR_LATCH);
+	}
 
 	// change anytime vars
 	dmflags = gi.cvar ("dmflags", "0", CVAR_SERVERINFO|CVAR_ARCHIVE);
@@ -337,6 +346,13 @@ void InitGame (void)
 
 	// initialize all entities for this game
 	game.maxentities = maxentities->value;
+	if (kpx_active)
+	{
+		if (game.maxentities > kpx_limits.max_edicts)
+			game.maxentities = kpx_limits.max_edicts;
+		if (game.maxentities < MAX_EDICTS)
+			game.maxentities = MAX_EDICTS;
+	}
 	g_edicts =  gi.TagMalloc (game.maxentities * sizeof(g_edicts[0]), TAG_GAME);
 	globals.edicts = g_edicts;
 	globals.max_edicts = game.maxentities;

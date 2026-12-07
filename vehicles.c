@@ -491,23 +491,58 @@ void	Veh_PerformMove( vehicle_t *vehicle, pmove_t *pm )
 	ent = vehicle->driver;
 	client = vehicle->driver->client;
 
-	for (i=0 ; i<3 ; i++)
+	if (kpx_active && kpx_PmoveEx)
 	{
-		pm->s.origin[i] = vehicle->origin[i]*8;
-		pm->s.velocity[i] = vehicle->velocity[i]*8;
+		int org32[3], vel32[3];
+
+		for (i=0 ; i<3 ; i++)
+		{
+			org32[i] = KPX_FloatToCoord32 (vehicle->origin[i]);
+			vel32[i] = KPX_FloatToCoord32 (vehicle->velocity[i]);
+			pm->s.origin[i] = KPX_ClampShort (org32[i]);
+			pm->s.velocity[i] = KPX_ClampShort (vel32[i]);
+		}
+
+		// perform a pmove
+		kpx_PmoveEx (pm, org32, vel32);
+
+		// save results of pmove
+		client->ps.pmove = pm->s;
+		client->old_pmove = pm->s;
+		for (i=0 ; i<3 ; i++)
+		{
+			client->kpx_pmove.origin[i] = org32[i];
+			client->kpx_pmove.velocity[i] = vel32[i];
+			client->kpx_old_pmove.origin[i] = org32[i];
+			client->kpx_old_pmove.velocity[i] = vel32[i];
+			client->ps.pmove.origin[i] = KPX_ClampShort (org32[i]);
+			client->ps.pmove.velocity[i] = KPX_ClampShort (vel32[i]);
+			client->old_pmove.origin[i] = client->ps.pmove.origin[i];
+			client->old_pmove.velocity[i] = client->ps.pmove.velocity[i];
+			vehicle->origin[i] = org32[i]*0.125f;
+			vehicle->velocity[i] = vel32[i]*0.125f;
+		}
 	}
-
-	// perform a pmove
-	gi.Pmove (pm);
-
-	// save results of pmove
-	client->ps.pmove = pm->s;
-	client->old_pmove = pm->s;
-
-	for (i=0 ; i<3 ; i++)
+	else
 	{
-		vehicle->origin[i] = pm->s.origin[i]*0.125;
-		vehicle->velocity[i] = pm->s.velocity[i]*0.125;
+		for (i=0 ; i<3 ; i++)
+		{
+			pm->s.origin[i] = vehicle->origin[i]*8;
+			pm->s.velocity[i] = vehicle->velocity[i]*8;
+		}
+
+		// perform a pmove
+		gi.Pmove (pm);
+
+		// save results of pmove
+		client->ps.pmove = pm->s;
+		client->old_pmove = pm->s;
+
+		for (i=0 ; i<3 ; i++)
+		{
+			vehicle->origin[i] = pm->s.origin[i]*0.125;
+			vehicle->velocity[i] = pm->s.velocity[i]*0.125;
+		}
 	}
 
 //	VectorCopy (pm->mins, ent->mins);

@@ -1603,12 +1603,8 @@ void ClientEndServerFrame (edict_t *ent)
 	// If it wasn't updated here, the view position would lag a frame
 	// behind the body position when pushed -- "sinking into plats"
 	//
-	for (i=0 ; i<3 ; i++)
-	{
-		current_client->ps.pmove.origin[i] = ent->s.origin[i]*8.0;
-		// make sure the velocity can overflow ("trigger_push" may exceed the limit) for back-compatibility (newer GCC may otherwise give 0x8000)
-		current_client->ps.pmove.velocity[i] = (int)(ent->velocity[i]*8.0);
-	}
+	KPX_SetClientPmoveOrigin (current_client, ent->s.origin);
+	KPX_SetClientPmoveVelocity (current_client, ent->velocity);
 
 	//
 	// If the end of unit layout is displayed, don't give

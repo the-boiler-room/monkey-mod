@@ -943,7 +943,7 @@ void Cmd_WeapPrev_f (edict_t *ent)
 			{
 				it = cl->newweapon;
 				ent->client->ps.stats[STAT_PICKUP_ICON] = gi.imageindex(it->icon);
-				ent->client->ps.stats[STAT_PICKUP_STRING] = CS_ITEMS+ITEM_INDEX(it);
+				ent->client->ps.stats[STAT_PICKUP_STRING] = KPX_CS_ITEMS()+ITEM_INDEX(it);
 				ent->client->pickup_msg_time = level.time + 5.5;
 			}
 
@@ -1057,7 +1057,7 @@ void Cmd_Activate_f (edict_t *ent)
 			index = ITEM_INDEX (item);
 			// show icon and name on status bar
 			ent->client->ps.stats[STAT_PICKUP_ICON] = gi.imageindex(item->icon);
-			ent->client->ps.stats[STAT_PICKUP_STRING] = CS_ITEMS+index;
+			ent->client->ps.stats[STAT_PICKUP_STRING] = KPX_CS_ITEMS()+index;
 			ent->client->pickup_msg_time = level.time + 5.5;		
 		}
 	}
@@ -1413,7 +1413,7 @@ void Cmd_WeapNext_f (edict_t *ent)
 			{
 				it = cl->newweapon;
 				ent->client->ps.stats[STAT_PICKUP_ICON] = gi.imageindex(it->icon);
-				ent->client->ps.stats[STAT_PICKUP_STRING] = CS_ITEMS+ITEM_INDEX(it);
+				ent->client->ps.stats[STAT_PICKUP_STRING] = KPX_CS_ITEMS()+ITEM_INDEX(it);
 				ent->client->pickup_msg_time = level.time + 5.5;
 			}
 
@@ -1463,7 +1463,7 @@ void Cmd_WeapLast_f (edict_t *ent)
 	if (deathmatch_value && !strstr(it->icon, "pipe"))
 	{
 		ent->client->ps.stats[STAT_PICKUP_ICON] = gi.imageindex(it->icon);
-		ent->client->ps.stats[STAT_PICKUP_STRING] = CS_ITEMS+ITEM_INDEX(it);
+		ent->client->ps.stats[STAT_PICKUP_STRING] = KPX_CS_ITEMS()+ITEM_INDEX(it);
 		ent->client->pickup_msg_time = level.time + 5.5;
 	}
 

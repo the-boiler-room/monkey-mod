@@ -131,9 +131,7 @@ void MoveClientToIntermission (edict_t *ent)
 	ent->client->resp.scoreboard_frame = 0;
 
 	VectorCopy (level.intermission_origin, ent->s.origin);
-	ent->client->ps.pmove.origin[0] = level.intermission_origin[0]*8;
-	ent->client->ps.pmove.origin[1] = level.intermission_origin[1]*8;
-	ent->client->ps.pmove.origin[2] = level.intermission_origin[2]*8;
+	KPX_SetClientPmoveOrigin (ent->client, level.intermission_origin);
 	VectorCopy (level.intermission_angle, ent->client->ps.viewangles);
 	ent->client->ps.pmove.pm_type = PM_FREEZE;
 	ent->client->ps.gunindex = 0;
@@ -272,7 +270,8 @@ void BeginIntermission (edict_t *targ)
 void SpectatorScoreboardMessage (edict_t *ent)
 {
 	char	entry[1024];
-	char	string[1400];
+	char	string[KPX_MAX_LAYOUT];
+	int		max_layout = kpx_active ? (KPX_MAX_LAYOUT - 256) : 1024;
 	int		stringlength;
 	int		i, j, k;
 	edict_t	*player;
@@ -315,7 +314,7 @@ void SpectatorScoreboardMessage (edict_t *ent)
 		Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%-13s %4i\" ",
 			-60+k*17, tag, player->client->pers.netname, player->client->ping);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -337,7 +336,7 @@ void SpectatorScoreboardMessage (edict_t *ent)
 		Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%-13s CNCT\" ",
 			-60+k*17, tag, player->client->pers.netname);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -349,7 +348,7 @@ void SpectatorScoreboardMessage (edict_t *ent)
 	{
 		static const char *votenote = "xm -230 yb -40 dmstr 552 \"[Hit your scoreboard key (f1) for the vote menu]\" ";
 		j = strlen(votenote);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, votenote);
 			stringlength += j;
@@ -360,7 +359,7 @@ void SpectatorScoreboardMessage (edict_t *ent)
 	{
 		GetChaseMessage(ent,entry);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -379,7 +378,8 @@ void VoteMapScoreboardMessage (edict_t *ent)
 {
 	char	entry[1024];
 	char	temp[32];
-	char	string[1400];
+	char	string[KPX_MAX_LAYOUT];
+	int		max_layout = kpx_active ? (KPX_MAX_LAYOUT - 256) : 1024;
 	int		stringlength;
 	int		i, j;
 	int		yofs;
@@ -432,7 +432,7 @@ void VoteMapScoreboardMessage (edict_t *ent)
 		Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 777 \"         %d players have not voted\" ",
 				-5*40, yofs + -60-49, count[0]);
 	j = strlen(entry);
-	if (stringlength + j < 1024)
+	if (stringlength + j < max_layout)
 	{
 		strcpy (string + stringlength, entry);
 		stringlength += j;
@@ -452,7 +452,7 @@ void VoteMapScoreboardMessage (edict_t *ent)
 			Com_sprintf (entry, sizeof(entry), "yv %i dmstr 777 \"    %s %s %s\" ",
 					yofs + -60-49, basechoice[i-1],temp,maplist[vote_set[i]]);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -470,7 +470,7 @@ void VoteMapScoreboardMessage (edict_t *ent)
 			"xm %i yv %i picn %s ",
 			-5*20, yofs + -60-49, maplist[vote_set[ent->client->mapvote]]);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -481,7 +481,7 @@ void VoteMapScoreboardMessage (edict_t *ent)
 	{
 		static const char *votenote = "xm -230 yb -40 dmstr 552 \"[Hit your scoreboard key (f1) for the scoreboard]\" ";
 		j = strlen(votenote);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, votenote);
 			stringlength += j;
@@ -499,7 +499,8 @@ void VoteMapScoreboardMessage (edict_t *ent)
 void MOTDScoreboardMessage (edict_t *ent)
 {
 	char	entry[1024];
-	char	string[1400];
+	char	string[KPX_MAX_LAYOUT];
+	int		max_layout = kpx_active ? (KPX_MAX_LAYOUT - 256) : 1024;
 	int		stringlength;
 	int		i, j;
 	int		yofs;
@@ -545,7 +546,7 @@ void MOTDScoreboardMessage (edict_t *ent)
 				"xm %i yv %i dmstr 953 \"%s\" ",
 				-5*strlen(MOTD[i].textline), yofs + -60-49, MOTD[i].textline );
 			j = strlen(entry);
-			if (stringlength + j < 1024)
+			if (stringlength + j < max_layout)
 			{
 				strcpy (string + stringlength, entry);
 				stringlength += j;
@@ -557,7 +558,7 @@ void MOTDScoreboardMessage (edict_t *ent)
 			"xm %i yv %i dmstr 772 \"%s\" ",
 			-5*strlen(seperator), yofs + -60-49, seperator );
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -567,7 +568,7 @@ void MOTDScoreboardMessage (edict_t *ent)
 
 	i=GetGameModeMessage(entry, yofs);
 	j = strlen(entry);
-	if (stringlength + j < 1024)
+	if (stringlength + j < max_layout)
 	{
 		strcpy (string + stringlength, entry);
 		stringlength += j;
@@ -581,7 +582,7 @@ void MOTDScoreboardMessage (edict_t *ent)
 			"xm %i yv %i dmstr 990 \"You should download and install the v1.21 patch.\" ",
 			-5*49, yofs + -60-49, -5*49, yofs + -60-49+20);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -597,7 +598,7 @@ void MOTDScoreboardMessage (edict_t *ent)
 				"xm %i yv %i dmstr 990 \"If you have broadband, at least 15000 is recommended.\" ",
 				-5*52, yofs + -60-49, rate, -5*52, yofs + -60-49+20);
 			j = strlen(entry);
-			if (stringlength + j < 1024)
+			if (stringlength + j < max_layout)
 			{
 				strcpy (string + stringlength, entry);
 				stringlength += j;
@@ -616,7 +617,8 @@ void MOTDScoreboardMessage (edict_t *ent)
 void RejoinScoreboardMessage (edict_t *ent)
 {
 	char	entry[1024];
-	char	string[1400];
+	char	string[KPX_MAX_LAYOUT];
+	int		max_layout = kpx_active ? (KPX_MAX_LAYOUT - 256) : 1024;
 	int		stringlength;
 	int		i, j;
 	int		yofs;
@@ -669,7 +671,7 @@ void RejoinScoreboardMessage (edict_t *ent)
 			"xm %i yv %i dmstr 999 \"%s\" ",
 			-5*strlen(rejoinheader[i]), yofs + -60-49, rejoinheader[i] );
 		j = strlen(entry);
-		if (stringlength + j > 1024)
+		if (stringlength + j > max_layout)
 			break;
 		strcpy (string + stringlength, entry);
 		stringlength += j;
@@ -682,7 +684,7 @@ void RejoinScoreboardMessage (edict_t *ent)
 		Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 999 \"    %s\" ",
 			-5*15, yofs + -60-49, choices[i]);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -703,7 +705,8 @@ GrabDaLootScoreboardMessage
 void GrabDaLootScoreboardMessage (edict_t *ent)
 {
 	char	entry[1024];
-	char	string[1400];
+	char	string[KPX_MAX_LAYOUT];
+	int		max_layout = kpx_active ? (KPX_MAX_LAYOUT - 256) : 1024;
 	int		stringlength;
 	int		i, j, k;
 	int		sorted[MAX_CLIENTS] = {0};
@@ -785,7 +788,7 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 		}
 	}
 
-	tmax = (1024 - 300 - stringlength) / (ent->client->showscores == SCOREBOARD ? 24 : 48) / 2;
+	tmax = (max_layout - 300 - stringlength) / (ent->client->showscores == SCOREBOARD ? 24 : 48) / 2;
 
 	for (team=1; team<=2; team++)
 	{
@@ -881,7 +884,7 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 			tp += cl->ping;
 			tc++;
 			j = strlen(entry);
-			if (stringlength + j > 1024)
+			if (stringlength + j > max_layout)
 				break;
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -894,7 +897,7 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 				ent->client->showscores == SCOREBOARD ? "yv %i dmstr 777 \"(%i players, %i avg)\" " : "yv %i dmstr 777 \"(%i players)\" ",
 				yofs + -60+i*17 + 6, real_total, avping );
 			j = strlen(entry);
-			if (stringlength + j > 1024)
+			if (stringlength + j > max_layout)
 				break;
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -908,7 +911,7 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 	{
 		static const char *votenote = "xm -230 yb -40 dmstr 552 \"[Hit your scoreboard key (f1) for the vote menu]\" ";
 		j = strlen(votenote);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, votenote);
 			stringlength += j;
@@ -921,7 +924,7 @@ skipscores:
 	{
 		GetChaseMessage(ent,entry);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -942,7 +945,8 @@ DeathmatchScoreboardMessage
 void DeathmatchScoreboardMessage (edict_t *ent)
 {
 	char	entry[1024];
-	char	string[1400];
+	char	string[KPX_MAX_LAYOUT];
+	int		max_layout = kpx_active ? (KPX_MAX_LAYOUT - 256) : 1024;
 	int		stringlength;
 	int		i, j, k;
 	int		sorted[MAX_CLIENTS] = {0};
@@ -1025,7 +1029,7 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 	strcpy (string + stringlength, entry);
 	stringlength += j;
 
-	tmax = (1024 - stringlength) / 48;
+	tmax = (max_layout - stringlength) / 48;
 	if (total > tmax) total = tmax - 1;
 
 	for (i=0 ; i<total ; i++)
@@ -1088,7 +1092,7 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 	{
 		static const char *votenote = "xm -230 yb -40 dmstr 552 \"[Hit your scoreboard key (f1) for the vote menu]\" ";
 		j = strlen(votenote);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, votenote);
 			stringlength += j;
@@ -1101,7 +1105,7 @@ skipscores:
 	{
 		GetChaseMessage(ent,entry);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -1272,9 +1276,9 @@ void G_SetStats (edict_t *ent)
 		item = FindItem ("Small Cash Bag");
 		index3 = ITEM_INDEX (item);
 		
-		if (!((ent->client->ps.stats[STAT_PICKUP_STRING] == CS_ITEMS+index1) ||
-			  (ent->client->ps.stats[STAT_PICKUP_STRING] == CS_ITEMS+index2) ||
-			  (ent->client->ps.stats[STAT_PICKUP_STRING] == CS_ITEMS+index3)))
+		if (!((ent->client->ps.stats[STAT_PICKUP_STRING] == KPX_CS_ITEMS()+index1) ||
+			  (ent->client->ps.stats[STAT_PICKUP_STRING] == KPX_CS_ITEMS()+index2) ||
+			  (ent->client->ps.stats[STAT_PICKUP_STRING] == KPX_CS_ITEMS()+index3)))
 			ent->client->ps.stats[STAT_CASH_PICKUP] = 0;
 
 		if (ent->client->invincible_framenum > level.framenum &&
