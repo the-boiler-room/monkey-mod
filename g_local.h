@@ -756,6 +756,8 @@ extern	cvar_t	*dm_ragdoll_corpses;
 extern	cvar_t	*dm_gore;
 extern	cvar_t	*dm_lightramp;
 extern	cvar_t	*dm_cast_bum;
+extern	cvar_t	*dm_jumppad_lock;
+extern	cvar_t	*dm_modern_entities;
 
 extern	cvar_t	*showlights;
 
@@ -1441,6 +1443,8 @@ struct gclient_s
 	int			historyHead;	// the head of the history queue
 	clientHistory_t	history[NUM_CLIENT_HISTORY]; // the history queue
 	clientHistory_t	saved;		// the client's saved position
+
+	int					jumppad;
 
 	/* KPX Layer B 32-bit 29.3 pmove state (must remain at the end of gclient_t for v3 ABI compatibility) */
 	kpx_pmove_coords_t	kpx_pmove;

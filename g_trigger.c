@@ -444,6 +444,8 @@ void trigger_push_touch (edict_t *self, edict_t *other, cplane_t *plane, csurfac
 		{
 			// don't take falling damage immediately from this
 			VectorCopy (other->velocity, other->client->oldvelocity);
+			if ((self->spawnflags & 2) && (!dm_jumppad_lock || dm_jumppad_lock->value))
+				other->client->jumppad = 1;
 			if (other->fly_sound_debounce_time < level.time)
 			{
 				other->fly_sound_debounce_time = level.time + 1.5;
@@ -485,6 +487,8 @@ void trigger_push_touch (edict_t *self, edict_t *other, cplane_t *plane, csurfac
 		{
 			// don't take falling damage immediately from this
 			VectorCopy (other->velocity, other->client->oldvelocity);
+			if ((self->spawnflags & 2) && (!dm_jumppad_lock || dm_jumppad_lock->value))
+				other->client->jumppad = 1;
 			if (other->fly_sound_debounce_time < level.time)
 			{
 				other->fly_sound_debounce_time = level.time + 1.5;
@@ -609,6 +613,13 @@ void hurt_touch (edict_t *self, edict_t *other, cplane_t *plane, csurface_t *sur
 
 	if (!other->takedamage)
 		return;
+
+	if (teamplay->value && (self->style == 1 || self->style == 2)
+		&& (!dm_modern_entities || dm_modern_entities->value))
+	{
+		if (!other->client || other->client->pers.team != self->style)
+			return;
+	}
 
 	if (self->timestamp > level.time)
 		return;

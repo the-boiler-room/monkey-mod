@@ -1496,7 +1496,7 @@ void SP_target_earthquake (edict_t *self)
 }
 
 
-int timerValue[10][MAX_CLIENTS];	// stores frame-# of all timers
+static float timerValue[10][MAX_CLIENTS];	// stores level.time of all timers
 
 /*QUAKED target_timer (.5 .5 .5) ? STOP
 http://jjaf.de/kingpin/mods/timer/1.0.1/
@@ -1519,22 +1519,26 @@ void target_timer_use (edict_t *self, edict_t *other, edict_t *activator)
     int TeamID;
     int PlayerID;
 
-	TeamID = atoi(self->team);
+    if (!self->team)
+        return;
+
+    TeamID = atoi(self->team);
 
     // activated by player?
-    if (TeamID>=0 && TeamID<10 && activator && activator->client)
+    if (TeamID >= 0 && TeamID < 10 && activator && activator->client)
     {
-	    // init
-		PlayerID = (activator - g_edicts - 1);
+        PlayerID = (int)(activator - g_edicts - 1);
+        if (PlayerID < 0 || PlayerID >= MAX_CLIENTS)
+            return;
 
         if (self->spawnflags & 1)
         // stop
         {
-            if (timerValue[TeamID][PlayerID] > 0)
+            if (timerValue[TeamID][PlayerID] > 0.0f)
             // was started
             {
-                gi.bprintf(PRINT_HIGH, "%s stopped timer %i in %.1fs\n", activator->client->pers.netname, TeamID, (level.framenum-timerValue[TeamID][PlayerID])/10.0);
-                timerValue[TeamID][PlayerID] = 0;
+                gi.bprintf(PRINT_HIGH, "%s stopped timer %i in %.1fs\n", activator->client->pers.netname, TeamID, level.time - timerValue[TeamID][PlayerID]);
+                timerValue[TeamID][PlayerID] = 0.0f;
             }
             // was _not_ started
             else
@@ -1544,8 +1548,8 @@ void target_timer_use (edict_t *self, edict_t *other, edict_t *activator)
         }
         else
         // start
-        /*if (!timerValue[TeamID][PlayerID])*/ {
-            timerValue[TeamID][PlayerID] = level.framenum;
+        {
+            timerValue[TeamID][PlayerID] = level.time;
             gi.bprintf(PRINT_HIGH, "%s started timer %i\n", activator->client->pers.netname, TeamID);
         }
     }
@@ -1556,6 +1560,12 @@ void target_timer_use (edict_t *self, edict_t *other, edict_t *activator)
  */
 void SP_target_timer (edict_t *self)
 {
+    if (dm_modern_entities && !dm_modern_entities->value)
+    {
+        G_FreeEdict (self);
+        return;
+    }
+
     // validity checks: check for required property-fields
     if (!self->team)
         gi.dprintf("timer: no team %s at %s\n", self->classname, vtos(self->s.origin));
@@ -1563,14 +1573,14 @@ void SP_target_timer (edict_t *self)
     if (!self->targetname)
         gi.dprintf("timer: no targetname %s at %s\n", self->classname, vtos(self->s.origin));
 
-	{
-	    int TeamID;
-		TeamID = atoi(self->team);
-	    if (TeamID>=0 && TeamID<10)
-			memset(timerValue[TeamID],MAX_CLIENTS*sizeof(int),0);
-		else
-			gi.dprintf("timer: id %s out of range at %s\n", self->team, vtos(self->s.origin));
-	}
+    if (self->team)
+    {
+        int TeamID = atoi(self->team);
+        if (TeamID >= 0 && TeamID < 10)
+            memset(timerValue[TeamID], 0, sizeof(timerValue[TeamID]));
+        else
+            gi.dprintf("timer: id %s out of range at %s\n", self->team, vtos(self->s.origin));
+    }
 
     self->svflags |= SVF_NOCLIENT;  // server-side target only
     self->use = target_timer_use;   // function to call when triggered

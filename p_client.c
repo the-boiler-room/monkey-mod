@@ -2326,6 +2326,12 @@ chasing:
 		}
 
 		pm.cmd = *ucmd;
+		if (client->jumppad && pm.s.pm_type < PM_SPECTATOR)
+		{
+			pm.cmd.forwardmove = 0;
+			pm.cmd.sidemove = 0;
+			pm.cmd.upmove = 0;
+		}
 
 		pm.trace = PM_trace;	// adds default parms
 
@@ -2374,6 +2380,12 @@ chasing:
 		}
 
 		pm.cmd = *ucmd;
+		if (client->jumppad && pm.s.pm_type < PM_SPECTATOR)
+		{
+			pm.cmd.forwardmove = 0;
+			pm.cmd.sidemove = 0;
+			pm.cmd.upmove = 0;
+		}
 
 		pm.trace = PM_trace;	// adds default parms
 
@@ -2591,6 +2603,7 @@ chasing:
 	ent->groundentity = pm.groundentity;
 	if (pm.groundentity)
 	{
+		client->jumppad = 0;
 		ent->groundentity_linkcount = pm.groundentity->linkcount;
 
 		// if standing on an AI, get off

@@ -315,6 +315,8 @@ void InitGame (void)
 	dm_gore = gi.cvar ("dm_gore", "1", CVAR_SERVERINFO);
 	dm_lightramp = gi.cvar ("dm_lightramp", "1", 0);
 	dm_cast_bum = gi.cvar ("dm_cast_bum", "1", 0);
+	dm_jumppad_lock = gi.cvar ("dm_jumppad_lock", "1", 0);
+	dm_modern_entities = gi.cvar ("dm_modern_entities", "1", 0);
 
 	showlights =  gi.cvar ("showlights", "0", 0);
 

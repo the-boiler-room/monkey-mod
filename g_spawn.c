@@ -84,6 +84,7 @@ void SP_misc_gib_leg (edict_t *self);
 void SP_misc_gib_head (edict_t *self);
 void SP_misc_teleporter (edict_t *self);
 void SP_misc_teleporter_dest (edict_t *self);
+void SP_misc_model (edict_t *self);
 
 void SP_turret_breach (edict_t *self);
 void SP_turret_base (edict_t *self);
@@ -448,6 +449,7 @@ spawn_t	spawns[] = {
 	{"misc_gib_head", SP_misc_gib_head},
 	{"misc_teleporter", SP_misc_teleporter},
 	{"misc_teleporter_dest", SP_misc_teleporter_dest},
+	{"misc_model", SP_misc_model},
 	{"misc_amb4", SP_misc_amb4},
 	{"cast_bum_sit", SP_cast_bum_sit},
 /*

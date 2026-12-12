@@ -2416,6 +2416,7 @@ void teleporter_touch (edict_t *self, edict_t *other, cplane_t *plane, csurface_
 
 	// clear the velocity and hold them in place briefly
 	VectorClear (other->velocity);
+	other->client->jumppad = 0;
 	other->client->ps.pmove.pm_time = 160>>3;		// hold time
 	other->client->ps.pmove.pm_flags |= PMF_TIME_TELEPORT;
 
@@ -2489,6 +2490,77 @@ void SP_misc_teleporter_dest (edict_t *ent)
 //	ent->s.effects |= EF_FLIES;
 	VectorSet (ent->mins, -32, -32, -24);
 	VectorSet (ent->maxs, 32, 32, -16);
+	gi.linkentity (ent);
+}
+
+extern void metal_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec3_t point, int mdx_part, int mdx_subobject);
+
+static void misc_model_think (edict_t *ent)
+{
+	ent->s.frame++;
+	ent->nextthink = level.time + FRAMETIME;
+}
+
+/*QUAKED misc_model (1 0 0) (-16 -16 -16) (16 16 16) ANIMATE DIR_LIGHTS FULLBRIGHT SOLID ALPHA GLOW NOSHADOW ROTATE
+Modern Kingpin community map prop entity (EC 2.1 / CompBots parity).
+*/
+void SP_misc_model (edict_t *ent)
+{
+	if ((dm_modern_entities && !dm_modern_entities->value) || !ent->model || !ent->model[0])
+	{
+		G_FreeEdict (ent);
+		return;
+	}
+
+	gi.setmodel (ent, ent->model);
+	ent->s.skinnum = ent->skin;
+	VectorSet (ent->mins, -16, -16, -16);
+	VectorSet (ent->maxs, 16, 16, 16);
+
+	if (ent->health)
+	{
+		ent->max_health = ent->health;
+		ent->die = metal_die;
+		ent->takedamage = DAMAGE_YES;
+	}
+	if (st.height)
+		ent->maxs[2] = (float)((st.height + 7) & ~7);
+	if (st.distance)
+	{
+		int d = (st.distance + 7) & ~7;
+		ent->mins[0] = ent->mins[1] = (float)-d;
+		ent->maxs[0] = ent->maxs[1] = (float)d;
+	}
+
+	if (ent->spawnflags & 1)
+	{
+		ent->s.renderfx2 |= RF2_MODULUS_FRAME;
+		ent->think = misc_model_think;
+		ent->nextthink = level.time + FRAMETIME;
+	}
+	if (ent->spawnflags & 2)
+		ent->s.renderfx2 |= RF2_DIR_LIGHTS;
+	if (ent->spawnflags & 4)
+		ent->s.renderfx |= RF_FULLBRIGHT;
+	if (ent->spawnflags & 8)
+	{
+		ent->movetype = MOVETYPE_NONE;
+		ent->svflags |= SVF_PROP;
+		ent->solid = SOLID_BBOX;
+		ent->surfacetype = SURF_METAL;
+	}
+	if (ent->spawnflags & 16)
+	{
+		ent->surfacetype |= SURF_ALPHA;
+		ent->s.renderfx2 |= RF2_SURF_ALPHA;
+	}
+	if (ent->spawnflags & 32)
+		ent->s.renderfx |= RF_GLOW;
+	if (ent->spawnflags & 64)
+		ent->s.renderfx2 |= RF2_NOSHADOW;
+	if (ent->spawnflags & 128)
+		ent->s.effects |= EF_ROTATE;
+
 	gi.linkentity (ent);
 }
 

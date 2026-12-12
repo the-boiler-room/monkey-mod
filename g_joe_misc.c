@@ -2577,7 +2577,7 @@ void SP_cast_buma (edict_t *self)
 {
 	int i;
 
-	if (deathmatch_value && !props->value)
+	if (deathmatch_value && (!props->value || (dm_cast_bum && !dm_cast_bum->value)))
 	{ // auto-remove for deathmatch
 		G_FreeEdict (self);
 		return;
@@ -2622,7 +2622,7 @@ void SP_cast_bumb (edict_t *self)
 {
 	int i;
 
-	if (deathmatch_value && !props->value)
+	if (deathmatch_value && (!props->value || (dm_cast_bum && !dm_cast_bum->value)))
 	{ // auto-remove for deathmatch
 		G_FreeEdict (self);
 		return;

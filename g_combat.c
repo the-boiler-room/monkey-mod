@@ -625,6 +625,9 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 //	if (!(dflags & DAMAGE_RADIUS) && (targ->svflags & SVF_MONSTER) && (attacker->client) && (!targ->enemy) && (targ->health > 0))
 //		dmg *= 2;
 
+	if (targ->client && targ->client->jumppad)
+		dflags |= DAMAGE_NO_KNOCKBACK;
+
 	if (((dflags & DAMAGE_NO_KNOCKBACK)) || (targ->nokickbackflag))
 		knockback = 0;
 
