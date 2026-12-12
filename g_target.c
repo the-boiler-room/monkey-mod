@@ -1249,33 +1249,100 @@ void target_lightramp_think (edict_t *self)
 {
 	char	style[2];
 
-	style[0] = 'a' + self->movedir[0] + (level.time - self->timestamp) / FRAMETIME * self->movedir[2];
+	if (self->spawnflags & 2)
+	{
+		int idx = (self->movedir[2] >= 0)
+			? (int)self->movedir[0]
+			: (int)(self->movedir[1] - self->movedir[0]);
+		if (idx < 0)
+			idx = 0;
+		if (idx > (int)self->movedir[1])
+			idx = (int)self->movedir[1];
+		style[0] = self->message[idx];
+		self->movedir[0] += 1.0f;
+	}
+	else
+	{
+		int val = (int)('a' + self->movedir[0] + (level.time - self->timestamp) / FRAMETIME * self->movedir[2]);
+		if (val < 'a')
+			val = 'a';
+		if (val > 'z')
+			val = 'z';
+		style[0] = (char)val;
+	}
 	style[1] = 0;
 	gi.configstring (KPX_CS_LIGHTS()+self->enemy->style, style);
 
-	if ((level.time - self->timestamp) < self->speed)
+	if (self->spawnflags & 2)
 	{
-		self->nextthink = level.time + FRAMETIME;
+		if (self->movedir[0] > self->movedir[1])
+		{
+			if ((self->spawnflags & 4) && (self->spawnflags & 0x80))
+			{
+				self->nextthink = level.time + FRAMETIME;
+				self->movedir[0] = 0;
+				if (self->spawnflags & 1)
+					self->movedir[2] *= -1;
+				return;
+			}
+			self->movedir[0] = 0;
+			if (self->spawnflags & 1)
+				self->movedir[2] *= -1;
+			if (--self->count == 0)
+			{
+				self->think = G_FreeEdict;
+				self->nextthink = level.time + 1;
+			}
+		}
+		else
+		{
+			self->nextthink = level.time + FRAMETIME;
+		}
 	}
-	else if (self->spawnflags & 1)
-	{
-		char	temp;
-
-		temp = self->movedir[0];
-		self->movedir[0] = self->movedir[1];
-		self->movedir[1] = temp;
-		self->movedir[2] *= -1;
-	}
-	// JOSEPH 16-OCT-98
 	else
 	{
-		self->movedir[2] *= -1;
+		if ((level.time - self->timestamp) < self->speed)
+		{
+			self->nextthink = level.time + FRAMETIME;
+		}
+		else
+		{
+			if (self->spawnflags & 1)
+			{
+				char	temp;
+
+				temp = (char)self->movedir[0];
+				self->movedir[0] = self->movedir[1];
+				self->movedir[1] = temp;
+				self->movedir[2] *= -1;
+			}
+			if ((self->spawnflags & 4) && (self->spawnflags & 0x80))
+			{
+				self->timestamp = level.time;
+				self->nextthink = level.time + FRAMETIME;
+			}
+			else if (--self->count == 0)
+			{
+				self->think = G_FreeEdict;
+				self->nextthink = level.time + 1;
+			}
+		}
 	}
-	// END JOSEPH
 }
 
 void target_lightramp_use (edict_t *self, edict_t *other, edict_t *activator)
 {
+	if (self->spawnflags & 4)
+	{
+		if (self->spawnflags & 0x80)
+		{
+			self->spawnflags &= ~0x80;
+			target_lightramp_think (self);
+			return;
+		}
+		self->spawnflags |= 0x80;
+	}
+
 	if (!self->enemy)
 	{
 		edict_t		*e;
@@ -1312,15 +1379,24 @@ void target_lightramp_use (edict_t *self, edict_t *other, edict_t *activator)
 
 void SP_target_lightramp (edict_t *self)
 {
-	if (!self->message || strlen(self->message) != 2 || self->message[0] < 'a' || self->message[0] > 'z' || self->message[1] < 'a' || self->message[1] > 'z' || self->message[0] == self->message[1])
+	if (deathmatch_value && dm_lightramp && !dm_lightramp->value)
 	{
-		gi.dprintf("target_lightramp has bad ramp (%s) at %s\n", self->message, vtos(self->s.origin));
 		G_FreeEdict (self);
 		return;
 	}
 
-	if (deathmatch_value)
+	if (self->spawnflags & 2)
 	{
+		if (!self->message || strlen(self->message) < 2)
+		{
+			gi.dprintf("custom target_lightramp has bad ramp (%s) at %s\n", self->message, vtos(self->s.origin));
+			G_FreeEdict (self);
+			return;
+		}
+	}
+	else if (!self->message || strlen(self->message) != 2 || self->message[0] < 'a' || self->message[0] > 'z' || self->message[1] < 'a' || self->message[1] > 'z' || self->message[0] == self->message[1])
+	{
+		gi.dprintf("target_lightramp has bad ramp (%s) at %s\n", self->message, vtos(self->s.origin));
 		G_FreeEdict (self);
 		return;
 	}
@@ -1335,10 +1411,22 @@ void SP_target_lightramp (edict_t *self)
 	self->svflags |= SVF_NOCLIENT;
 	self->use = target_lightramp_use;
 	self->think = target_lightramp_think;
+	self->spawnflags &= ~0x80;
 
-	self->movedir[0] = self->message[0] - 'a';
-	self->movedir[1] = self->message[1] - 'a';
-	self->movedir[2] = (self->movedir[1] - self->movedir[0]) / (self->speed / FRAMETIME);
+	if (self->spawnflags & 2)
+	{
+		self->movedir[0] = 0;
+		self->movedir[1] = (float)(strlen(self->message) - 1);
+		self->movedir[2] = 1.0f;
+	}
+	else
+	{
+		if (self->speed <= 0)
+			self->speed = 1.0f;
+		self->movedir[0] = self->message[0] - 'a';
+		self->movedir[1] = self->message[1] - 'a';
+		self->movedir[2] = (self->movedir[1] - self->movedir[0]) / (self->speed / FRAMETIME);
+	}
 }
 
 //==========================================================

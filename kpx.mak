@@ -9,7 +9,7 @@ LFLAGS = /nologo /DLL /MACHINE:X86 /SUBSYSTEM:WINDOWS /DEF:..\game.def /OPT:REF 
 LIBS = ..\navlib\navlib.lib legacy_stdio_definitions.lib oldnames.lib winmm.lib kernel32.lib user32.lib
 
 OBJS = \
-	$(OBJ)\file.obj $(OBJ)\g_ai.obj $(OBJ)\g_cast.obj $(OBJ)\g_chase.obj \
+	$(OBJ)\ai_bum_sit.obj $(OBJ)\file.obj $(OBJ)\g_ai.obj $(OBJ)\g_cast.obj $(OBJ)\g_chase.obj \
 	$(OBJ)\g_cmds.obj $(OBJ)\g_combat.obj $(OBJ)\g_func.obj $(OBJ)\g_items.obj \
 	$(OBJ)\g_joe_misc.obj $(OBJ)\g_main.obj $(OBJ)\g_misc.obj $(OBJ)\g_phys.obj \
 	$(OBJ)\g_save.obj $(OBJ)\g_spawn.obj $(OBJ)\g_svcmds.obj $(OBJ)\g_target.obj \
@@ -20,7 +20,7 @@ OBJS = \
 	$(OBJ)\voice_punk.obj
 
 LINK_OBJS = \
-	obj\file.obj obj\g_ai.obj obj\g_cast.obj obj\g_chase.obj \
+	obj\ai_bum_sit.obj obj\file.obj obj\g_ai.obj obj\g_cast.obj obj\g_chase.obj \
 	obj\g_cmds.obj obj\g_combat.obj obj\g_func.obj obj\g_items.obj \
 	obj\g_joe_misc.obj obj\g_main.obj obj\g_misc.obj obj\g_phys.obj \
 	obj\g_save.obj obj\g_spawn.obj obj\g_svcmds.obj obj\g_target.obj \

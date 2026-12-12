@@ -449,6 +449,7 @@ spawn_t	spawns[] = {
 	{"misc_teleporter", SP_misc_teleporter},
 	{"misc_teleporter_dest", SP_misc_teleporter_dest},
 	{"misc_amb4", SP_misc_amb4},
+	{"cast_bum_sit", SP_cast_bum_sit},
 /*
 // Ridah, character spawns
 	{"cast_punk", SP_cast_punk},

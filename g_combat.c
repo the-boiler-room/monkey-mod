@@ -560,7 +560,7 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	// knockback still occurs
 	if (!(dflags & DAMAGE_NO_PROTECTION) && (targ != attacker) && ((deathmatch_value && (teamplay->value || ((int)(dmflags->value) & (DF_MODELTEAMS/*| DF_SKINTEAMS*/))) /*|| coop->value*/)))
 	{
-		if ((OnSameTeam (targ, attacker)) && (!targ->client->pers.friendly_vulnerable))
+		if (targ->client && attacker && attacker->client && (OnSameTeam (targ, attacker)) && (!targ->client->pers.friendly_vulnerable))
 		{
 			if ((int)(dmflags->value) & DF_NO_FRIENDLY_FIRE)
 			{
@@ -569,10 +569,10 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 			else
 				mod |= MOD_FRIENDLY_FIRE;
 		}
-		else if (attacker->client && !targ->deadflag)
+		else if (targ->client && attacker->client && !targ->deadflag)
 			hit = 1;
 	}
-	else if (attacker->client && !targ->deadflag && targ != attacker)
+	else if (targ->client && attacker->client && !targ->deadflag && targ != attacker)
 		hit = 1;
 	meansOfDeath = mod;
 
@@ -1382,7 +1382,7 @@ void T_DamageMDX (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t d
 	// knockback still occurs
 	if (!(dflags & DAMAGE_NO_PROTECTION) && (targ != attacker) && ((deathmatch_value && (teamplay->value || ((int)(dmflags->value) & (DF_MODELTEAMS/*| DF_SKINTEAMS*/))) /*|| coop->value*/)))
 	{
-		if ((OnSameTeam (targ, attacker)) && (!targ->client->pers.friendly_vulnerable))
+		if (targ->client && attacker && attacker->client && (OnSameTeam (targ, attacker)) && (!targ->client->pers.friendly_vulnerable))
 		{
 			if ((int)(dmflags->value) & DF_NO_FRIENDLY_FIRE)
 			{
@@ -1390,9 +1390,9 @@ void T_DamageMDX (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t d
 			}
 			else
 				mod |= MOD_FRIENDLY_FIRE;
-		} else if (attacker->client && !targ->deadflag)
+		} else if (targ->client && attacker->client && !targ->deadflag)
 			hit = 1;
-	} else if (attacker->client && !targ->deadflag && targ != attacker)
+	} else if (targ->client && attacker->client && !targ->deadflag && targ != attacker)
 		hit = 1;
 	meansOfDeath = mod;
 

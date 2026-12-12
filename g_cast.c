@@ -654,6 +654,115 @@ void M_MoveFrame (edict_t *self)
 		move->frame[index].thinkfunc (self);
 }
 
+/* Multiplayer cast support (cast_bum_sit parity with Monkey Mod v2.1 beta) */
+void cast_think (edict_t *self)
+{
+	self->s.renderfx2 &= ~RF2_FLAMETHROWER;
+
+	if (!self->groundentity)
+	{
+		if (self->last_offground < (level.time - 0.1f))
+			self->fall_height = self->s.origin[2];
+		else if (self->fall_height < self->s.origin[2])
+			self->fall_height = self->s.origin[2];
+		self->last_offground = level.time;
+	}
+	else
+	{
+		self->last_onground = level.time;
+	}
+
+	if (self->cast_info.currentmove)
+		M_MoveFrame (self);
+	else if (!strcmp (self->classname, "cast_bum_sit"))
+	{
+		self->health = 0;
+		self->die (self, world, world, 10, self->s.origin, PART_BODY, 0);
+		return;
+	}
+
+	if (self->linkcount != self->cast_info.linkcount)
+	{
+		self->cast_info.linkcount = self->linkcount;
+		M_CheckGround (self);
+		if (self->groundentity)
+			VectorClear (self->velocity);
+	}
+
+	self->viewheight = self->maxs[2] - 4;
+	M_CatagorizePosition (self);
+	M_WorldEffects (self);
+	M_SetEffects (self);
+}
+
+static qboolean mp_cast_start (edict_t *self)
+{
+	self->s.renderfx2 |= RF2_DIR_LIGHTS;
+	self->cast_info.standing_max_z = self->maxs[2];
+	if (!self->moral)
+		self->moral = ((int)self->s.origin[0]) % MORAL_MAX;
+
+	self->nextthink = level.time + FRAMETIME;
+	self->svflags |= SVF_MONSTER;
+	self->s.renderfx |= RF_FRAMELERP;
+	self->takedamage = DAMAGE_AIM;
+	self->air_finished = level.time + 12;
+	self->max_health = self->health;
+	self->clipmask = MASK_MONSTERSOLID;
+	self->s.skinnum = self->skin;
+	self->deadflag = DEAD_NO;
+	self->svflags &= ~SVF_DEADMONSTER;
+	self->cast_info.aiflags |= AI_TALK;
+	VectorCopy (self->s.origin, self->s.old_origin);
+
+	if (self->cast_info.currentmove)
+	{
+		int span = self->cast_info.currentmove->lastframe - self->cast_info.currentmove->firstframe + 1;
+		if (span > 0)
+			self->s.frame = self->cast_info.currentmove->firstframe + (rand() % span);
+	}
+	return true;
+}
+
+static void mp_walking_cast_start_go (edict_t *self)
+{
+	if (!(self->spawnflags & 2) && level.time < 1)
+	{
+		M_droptofloor (self);
+		if (self->groundentity)
+			if (!M_walkmove (self, 0, 0))
+				gi.dprintf ("%s in solid at %s\n", self->classname, vtos(self->s.origin));
+	}
+	if (!self->yaw_speed)
+		self->yaw_speed = 40;
+	self->viewheight = self->cast_info.standing_max_z - 4;
+	if (self->health <= 0)
+		return;
+	self->think = cast_think;
+	self->nextthink = level.time + FRAMETIME;
+}
+
+void walking_cast_start (edict_t *self)
+{
+	if (!self->cast_info.scale)
+		self->cast_info.scale = 1.0f;
+	self->current_territory = self->cast_group;
+	if (self->current_territory == 1)
+		self->current_territory = 0;
+	self->s.scale = self->cast_info.scale - 1.0f;
+	self->think = mp_walking_cast_start_go;
+	mp_cast_start (self);
+}
+
+qboolean DeathByGib (edict_t *self, edict_t *inflictor, edict_t *attacker, float damage)
+{
+	if (inflictor && inflictor->client)
+		return false;
+	if (inflictor == attacker)
+		return (damage > 80);
+	return (damage >= 50);
+}
+
 #if 0	// single player stuff
 // thug2 HACK
 extern mmove_t thug2_move_ambstand1;
