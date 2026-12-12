@@ -14,7 +14,7 @@ OBJS = \
 	$(OBJ)\g_joe_misc.obj $(OBJ)\g_main.obj $(OBJ)\g_misc.obj $(OBJ)\g_phys.obj \
 	$(OBJ)\g_save.obj $(OBJ)\g_spawn.obj $(OBJ)\g_svcmds.obj $(OBJ)\g_target.obj \
 	$(OBJ)\g_teamplay.obj $(OBJ)\g_trigger.obj $(OBJ)\g_utils.obj $(OBJ)\g_weapon.obj \
-	$(OBJ)\m_bbox.obj $(OBJ)\m_move.obj $(OBJ)\p_client.obj $(OBJ)\p_hud.obj \
+	$(OBJ)\kpx_cutscene.obj $(OBJ)\m_bbox.obj $(OBJ)\m_move.obj $(OBJ)\p_client.obj $(OBJ)\p_hud.obj \
 	$(OBJ)\p_view.obj $(OBJ)\p_weapon.obj $(OBJ)\q_shared.obj $(OBJ)\tourney.obj \
 	$(OBJ)\unlagged.obj $(OBJ)\vehicles.obj $(OBJ)\voice.obj $(OBJ)\voice_bitch.obj \
 	$(OBJ)\voice_punk.obj
@@ -25,7 +25,7 @@ LINK_OBJS = \
 	obj\g_joe_misc.obj obj\g_main.obj obj\g_misc.obj obj\g_phys.obj \
 	obj\g_save.obj obj\g_spawn.obj obj\g_svcmds.obj obj\g_target.obj \
 	obj\g_teamplay.obj obj\g_trigger.obj obj\g_utils.obj obj\g_weapon.obj \
-	obj\m_bbox.obj obj\m_move.obj obj\p_client.obj obj\p_hud.obj \
+	obj\kpx_cutscene.obj obj\m_bbox.obj obj\m_move.obj obj\p_client.obj obj\p_hud.obj \
 	obj\p_view.obj obj\p_weapon.obj obj\q_shared.obj obj\tourney.obj \
 	obj\unlagged.obj obj\vehicles.obj obj\voice.obj obj\voice_bitch.obj \
 	obj\voice_punk.obj

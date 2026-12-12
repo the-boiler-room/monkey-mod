@@ -635,6 +635,17 @@ void hurt_touch (edict_t *self, edict_t *other, cplane_t *plane, csurface_t *sur
 			gi.sound (other, CHAN_AUTO, self->noise_index, 1, ATTN_NORM, 0);
 	}
 
+	if (self->dmg < 0 && g_unrestricted_keys && g_unrestricted_keys->value)
+	{
+		if (other->health > 0 && other->health < other->max_health)
+		{
+			other->health -= self->dmg;
+			if (other->health > other->max_health)
+				other->health = other->max_health;
+		}
+		return;
+	}
+
 	if (self->spawnflags & 8)
 		dflags = DAMAGE_NO_PROTECTION;
 	else

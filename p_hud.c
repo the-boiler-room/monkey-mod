@@ -163,6 +163,104 @@ void MoveClientToIntermission (edict_t *ent)
 	ChangeWeapon (ent);
 }
 
+/*
+=================
+KPX_BagmanIntermission
+
+Computes Bagman winner & team MVP (highest deposited, tie-break score), caches
+the result in level.bm_* for late joiners, and broadcasts \x7Fp bmwin (contract #8).
+=================
+*/
+static void KPX_SanitizeWireToken (char *dst, size_t dst_size, const char *src)
+{
+	size_t	i = 0;
+
+	if (!dst || !dst_size)
+		return;
+	if (!src)
+	{
+		dst[0] = 0;
+		return;
+	}
+	while (src[i] && i + 1 < dst_size)
+	{
+		char c = src[i];
+		if (c == '|' || c == '\n' || c == '\r' || c == '"')
+			c = ' ';
+		dst[i] = c;
+		i++;
+	}
+	dst[i] = 0;
+}
+
+void KPX_BagmanIntermission (void)
+{
+	int			i;
+	int			win_team;
+	int			mvp_team = 0;
+	int			best_dep = -1, best_score = -999999;
+	const char	*mvp_name = "";
+	const char	*win_name = "Tie";
+
+	level.bm_winner_valid = false;
+
+	if (!deathmatch_value || (int)teamplay->value != 1)
+		return;
+
+	if (team_cash[1] > team_cash[2])
+	{
+		win_team = 1;
+		win_name = team_names[1];
+	}
+	else if (team_cash[2] > team_cash[1])
+	{
+		win_team = 2;
+		win_name = team_names[2];
+	}
+	else
+	{
+		win_team = 0;
+		win_name = "Tie";
+	}
+
+	for (i = 0; i < game.maxclients; i++)
+	{
+		edict_t		*cl_ent = g_edicts + 1 + i;
+		gclient_t	*cl = &game.clients[i];
+
+		if (!cl_ent->inuse)
+			continue;
+		if (win_team && cl->pers.team != win_team)
+			continue;
+		if (!win_team && cl->pers.team != 1 && cl->pers.team != 2)
+			continue;
+
+		if (cl->resp.deposited > best_dep ||
+			(cl->resp.deposited == best_dep && cl->resp.score > best_score))
+		{
+			best_dep = cl->resp.deposited;
+			best_score = cl->resp.score;
+			mvp_team = cl->pers.team;
+			mvp_name = cl->pers.netname;
+		}
+	}
+
+	level.bm_winner_valid = true;
+	level.bm_win_team = win_team;
+	level.bm_t1_score = team_cash[1];
+	level.bm_t2_score = team_cash[2];
+	level.bm_mvp_team = mvp_team;
+	KPX_SanitizeWireToken (level.bm_mvp_name, sizeof(level.bm_mvp_name), mvp_name);
+	KPX_SanitizeWireToken (level.bm_win_team_name, sizeof(level.bm_win_team_name), win_name);
+
+	if (cl_bm_winner && cl_bm_winner->value)
+	{
+		KPX_SendPatchCmd (NULL, va("bmwin %i %i %i %i %s|%s\n",
+			level.bm_win_team, level.bm_t1_score, level.bm_t2_score,
+			level.bm_mvp_team, level.bm_mvp_name, level.bm_win_team_name));
+	}
+}
+
 void BeginIntermission (edict_t *targ)
 {
 	int		i, n;
@@ -183,6 +281,7 @@ void BeginIntermission (edict_t *targ)
 	}
 */
 	level.intermissiontime = level.time;
+	KPX_BagmanIntermission ();
 
 	level.changemap = (targ ? targ->map : "");
 
@@ -785,6 +884,79 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 			strcpy (string + stringlength, entry);
 			stringlength += j;
 			yofs += 30;
+		}
+
+		// KPX cl_bm_winner: team-colored winner + MVP banner fallback for non-KPX clients;
+		// KPX clients render the dedicated \x7Fp bmwin banner overlay, so skip raw dmstr text
+		// and only advance yofs so the scoreboard clears the top-center banner.
+		if (level.intermissiontime && (int)teamplay->value == 1 && cl_bm_winner && cl_bm_winner->value)
+		{
+			qboolean is_kpx_client = (kpx_active ||
+				Info_ValueForKey (ent->client->pers.userinfo, "kpxopts")[0] ||
+				Info_ValueForKey (ent->client->pers.userinfo, "pnas")[0] ||
+				Info_ValueForKey (ent->client->pers.userinfo, "clzs")[0] ||
+				Info_ValueForKey (ent->client->pers.userinfo, "crdr")[0]) ? true : false;
+
+			if (!level.bm_winner_valid)
+				KPX_BagmanIntermission ();
+
+			if (is_kpx_client)
+			{
+				yofs += 28;
+			}
+			else
+			{
+				const char	*rgb;
+				char		headline[128];
+
+				if (level.bm_win_team == 1)
+				{
+					rgb = "933";
+					Com_sprintf (headline, sizeof(headline), "%s WIN! ($%i - $%i)",
+						level.bm_win_team_name, level.bm_t1_score, level.bm_t2_score);
+				}
+				else if (level.bm_win_team == 2)
+				{
+					rgb = "469";
+					Com_sprintf (headline, sizeof(headline), "%s WIN! ($%i - $%i)",
+						level.bm_win_team_name, level.bm_t2_score, level.bm_t1_score);
+				}
+				else
+				{
+					rgb = "993";
+					Com_sprintf (headline, sizeof(headline), "TIE GAME ($%i - $%i)",
+						level.bm_t1_score, level.bm_t2_score);
+				}
+
+				Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr %s \"%s\" ",
+					-5 * (int)strlen(headline), yofs + -60 - 49, rgb, headline);
+				j = strlen(entry);
+				if (stringlength + j + 128 < max_layout)
+				{
+					strcpy (string + stringlength, entry);
+					stringlength += j;
+					yofs += 20;
+
+					if (level.bm_mvp_name[0])
+					{
+						char sub[128];
+						Com_sprintf (sub, sizeof(sub), "%s's house", level.bm_mvp_name);
+						Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 997 \"%s\" ",
+							-5 * (int)strlen(sub), yofs + -60 - 49, sub);
+						j = strlen(entry);
+						if (stringlength + j + 96 < max_layout)
+						{
+							strcpy (string + stringlength, entry);
+							stringlength += j;
+							yofs += 24;
+						}
+					}
+					else
+					{
+						yofs += 10;
+					}
+				}
+			}
 		}
 	}
 

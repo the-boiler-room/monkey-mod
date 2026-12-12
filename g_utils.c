@@ -781,3 +781,103 @@ qboolean	SurfaceSpriteEffectRipple(	byte surf_sfx, byte width, byte height,
 
 	return true;
 }
+
+/*
+=================
+KPX_SendPatchCmd
+
+Emits a \x7Fp sideband stufftext command. KPX engine and kpded2 filter
+out "\x7Fp " stufftext for legacy clients so this is 100% vanilla-safe.
+=================
+*/
+void KPX_SendPatchCmd (edict_t *ent, const char *cmd)
+{
+	char buf[512];
+
+	if (!cmd || !cmd[0])
+		return;
+
+	Com_sprintf (buf, sizeof(buf), "\x7Fp %s", cmd);
+
+	if (ent)
+	{
+		if (!ent->inuse || !ent->client)
+			return;
+		gi.WriteByte (svc_stufftext);
+		gi.WriteString (buf);
+		gi.unicast (ent, true);
+	}
+	else
+	{
+		gi.WriteByte (svc_stufftext);
+		gi.WriteString (buf);
+		gi.multicast (vec3_origin, MULTICAST_ALL_R);
+	}
+}
+
+/*
+=================
+KPX_SyncClientState
+
+Replays active item cooldown wheels, out-of-range scaled point entities,
+and Bagman intermission winner metadata to a newly joining client.
+=================
+*/
+void KPX_SyncClientState (edict_t *ent)
+{
+	int		i;
+	edict_t	*e;
+
+	if (!ent || !ent->inuse || !ent->client)
+		return;
+
+	for (i = 1; i < globals.num_edicts; i++)
+	{
+		e = &g_edicts[i];
+		if (!e->inuse)
+			continue;
+
+		if (sv_item_timers && sv_item_timers->value && e->kpx_respawn_end > level.time)
+		{
+			int rem_ms = (int)((e->kpx_respawn_end - level.time) * 1000.0f);
+			if (rem_ms > 50)
+			{
+				KPX_SendPatchCmd (ent, va("itm %i %.1f %.1f %.1f %i %i\n",
+					i, e->s.origin[0], e->s.origin[1], e->s.origin[2],
+					rem_ms, e->kpx_respawn_cat));
+			}
+		}
+
+		if (g_entity_scale && g_entity_scale->value && (e->s.scale > 1.0f || e->s.scale < -0.99f))
+		{
+			KPX_SendPatchCmd (ent, va("escale %i %.4f\n", i, e->s.scale));
+		}
+	}
+
+	if (level.intermissiontime && level.bm_winner_valid && cl_bm_winner && cl_bm_winner->value)
+	{
+		KPX_SendPatchCmd (ent, va("bmwin %i %i %i %i %s|%s\n",
+			level.bm_win_team, level.bm_t1_score, level.bm_t2_score,
+			level.bm_mvp_team, level.bm_mvp_name, level.bm_win_team_name));
+	}
+}
+
+char *KPX_CashItemName (int amount)
+{
+	if (amount >= 100)
+		return "item_cashbaglarge";
+	if (amount >= 30)
+		return "item_cashbagsmall";
+	return "item_cashroll";
+}
+
+void KPX_UpdateManualPistol (edict_t *ent, gitem_t *item)
+{
+	if (!ent || !ent->client || !item || !item->pickup_name)
+		return;
+
+	if (!strcmp (item->pickup_name, "Pistol") || !strcmp (item->pickup_name, "SPistol"))
+		ent->client->kpx_manual_pistol = true;
+	else
+		ent->client->kpx_manual_pistol = false;
+}

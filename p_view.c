@@ -445,6 +445,19 @@ void P_FallingDamage (edict_t *ent)
 	if (ent->movetype == MOVETYPE_NOCLIP)
 		return;
 
+	if (sv_fall_impact && sv_fall_impact->value)
+	{
+		// KPX: use the peak downward velocity captured at the moment of ground
+		// contact (ClientThink), immune to 10Hz sampling and landing jumps.
+		// Same curve as stock, so 1:1 at sv_gravity 800 and softer on low-grav.
+		if (ent->client->kpx_fall_impact_vz >= 0)
+			return;
+		delta = ent->client->kpx_fall_impact_vz;
+		ent->client->kpx_fall_impact_vz = 0;
+		if (deathmatch_value)
+			delta *= 0.9;
+	}
+	else
 	if ((ent->client->oldvelocity[2] < 0) && (ent->velocity[2] > ent->client->oldvelocity[2]) && (!ent->groundentity))
 	{
 		delta = ent->client->oldvelocity[2];
@@ -818,6 +831,92 @@ void P_WorldEffects (void)
 
 /*
 ===============
+KPX_SetPlayerRenderBits
+
+Vanilla-safe renderfx2 extensions for other clients (contract #8):
+  bits 17..25  visual armor wear per zone (sv_visual_armor)
+  bits 26..27  RF2_TEAM1 / RF2_TEAM2 on teamplay players (bm_team_grenades)
+  bits 28..30  carried cash tier (bm_cash_particles)
+===============
+*/
+static int KPX_ArmorZoneCode (gclient_t *cl, int light_idx, int heavy_idx)
+{
+	int	v, base;
+
+	if (heavy_idx > 0 && cl->pers.inventory[heavy_idx] > 0)
+	{
+		v = cl->pers.inventory[heavy_idx];
+		base = 4;
+	}
+	else if (light_idx > 0 && cl->pers.inventory[light_idx] > 0)
+	{
+		v = cl->pers.inventory[light_idx];
+		base = 1;
+	}
+	else
+		return 0;
+
+	if (v >= 67)
+		return base;		// wear 0 (100..67)
+	if (v >= 34)
+		return base + 1;	// wear 1 (66..34)
+	return base + 2;		// wear 2 (33..1)
+}
+
+static void KPX_SetPlayerRenderBits (edict_t *ent)
+{
+	static int	idx[6] = { -1, -1, -1, -1, -1, -1 };
+	gclient_t	*cl = ent->client;
+	unsigned int bits = 0;
+
+	if (!cl || ent->health <= 0)
+		return;
+
+	if (sv_visual_armor && sv_visual_armor->value)
+	{
+		if (idx[0] < 0)
+		{
+			static char *names[6] = { "Helmet Armor", "Helmet Armor Heavy", "Jacket Armor",
+				"Jacket Armor Heavy", "Legs Armor", "Legs Armor Heavy" };
+			int i;
+			for (i = 0; i < 6; i++)
+			{
+				gitem_t *it = FindItem (names[i]);
+				idx[i] = it ? ITEM_INDEX (it) : 0;
+			}
+		}
+		bits |= (unsigned int)KPX_ArmorZoneCode (cl, idx[0], idx[1]) << RF2_ARMOR_HEAD_SHIFT;
+		bits |= (unsigned int)KPX_ArmorZoneCode (cl, idx[2], idx[3]) << RF2_ARMOR_BODY_SHIFT;
+		bits |= (unsigned int)KPX_ArmorZoneCode (cl, idx[4], idx[5]) << RF2_ARMOR_LEGS_SHIFT;
+	}
+
+	if (deathmatch_value && teamplay->value)
+	{
+		if (cl->pers.team == 1)
+			bits |= RF2_TEAM1;
+		else if (cl->pers.team == 2)
+			bits |= RF2_TEAM2;
+	}
+
+	if (deathmatch_value && teamplay->value && bm_cash_particles && bm_cash_particles->value)
+	{
+		int total = cl->pers.currentcash + cl->pers.bagcash;
+		unsigned int tier;
+
+		if (total >= 500)		tier = 5;
+		else if (total >= 300)	tier = 4;
+		else if (total >= 200)	tier = 3;
+		else if (total >= 150)	tier = 2;
+		else if (total >= 100)	tier = 1;
+		else					tier = 0;
+		bits |= (tier & RF2_CASH_TIER_MASK) << RF2_CASH_TIER_SHIFT;
+	}
+
+	ent->s.renderfx2 |= bits;
+}
+
+/*
+===============
 G_SetClientEffects
 ===============
 */
@@ -827,6 +926,9 @@ void G_SetClientEffects (edict_t *ent)
 
 	ent->s.effects = 0;
 	ent->s.renderfx = 0;
+
+	// KPX: clear extended renderfx2 state bits (17..31), rebuilt below each frame
+	ent->s.renderfx2 &= ~KPX_RF2_PLAYER_BITS;
 
 	if (level.intermissiontime)
 		return;
@@ -890,6 +992,8 @@ void G_SetClientEffects (edict_t *ent)
 		ent->s.renderfx2 |= RF2_NOSHADOW;
 	else
 		ent->s.renderfx2 &= ~RF2_NOSHADOW;
+
+	KPX_SetPlayerRenderBits (ent);
 }
 
 
@@ -1057,6 +1161,15 @@ void G_SetClientFrame (edict_t *ent)
 		if (ent->s.frame < client->anim_end)
 			ent->s.frame++;
 		return;		// stay there
+	}
+
+	// KPX cl_taunt_anim_fix: firing or reloading immediately overrides taunt (ANIM_WAVE)
+	if (cl_taunt_anim_fix && cl_taunt_anim_fix->value && client->anim_priority == ANIM_WAVE &&
+		(client->weaponstate == WEAPON_FIRING || client->weaponstate == WEAPON_RELOADING ||
+		 client->weaponstate == WEAPON_RELOADING_SPISTOL))
+	{
+		client->anim_priority = ANIM_BASIC;
+		goto newanim;
 	}
 
 	if ((client->last_weapontype != weapontype) && weapontype)
@@ -1785,6 +1898,8 @@ if (ent->flags & (FL_HOVERCAR | FL_HOVERCAR_GROUND | FL_BIKE))
 	// store the client's position for backward reconciliation later
 	if (antilag->value && ent->solid != SOLID_NOT)
 		G_StoreHistory(ent);
+
+	KPX_CutsceneEndFrame (ent);
 
 updatescore:
 	if (ent->client->resp.enterframe == level.framenum) return;

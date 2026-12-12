@@ -1865,7 +1865,7 @@ void func_explosive_spawn (edict_t *self, edict_t *other, edict_t *activator)
 
 void SP_func_explosive (edict_t *self)
 {
-	if (deathmatch_value && !props->value)
+	if (deathmatch_value && !props->value && !(sv_allow_dm_entities && sv_allow_dm_entities->value))
 	{	// auto-remove for deathmatch
 		G_FreeEdict (self);
 		return;
@@ -2524,12 +2524,12 @@ void SP_misc_model (edict_t *ent)
 		ent->takedamage = DAMAGE_YES;
 	}
 	if (st.height)
-		ent->maxs[2] = (float)((st.height + 7) & ~7);
+		ent->maxs[2] = (g_unrestricted_keys && g_unrestricted_keys->value) ? (float)st.height : (float)((st.height + 7) & ~7);
 	if (st.distance)
 	{
-		int d = (st.distance + 7) & ~7;
-		ent->mins[0] = ent->mins[1] = (float)-d;
-		ent->maxs[0] = ent->maxs[1] = (float)d;
+		float d = (g_unrestricted_keys && g_unrestricted_keys->value) ? (float)st.distance : (float)((st.distance + 7) & ~7);
+		ent->mins[0] = ent->mins[1] = -d;
+		ent->maxs[0] = ent->maxs[1] = d;
 	}
 
 	if (ent->spawnflags & 1)
@@ -2549,6 +2549,70 @@ void SP_misc_model (edict_t *ent)
 		ent->solid = SOLID_BBOX;
 		ent->surfacetype = SURF_METAL;
 	}
+	if (ent->spawnflags & 16)
+	{
+		ent->surfacetype |= SURF_ALPHA;
+		ent->s.renderfx2 |= RF2_SURF_ALPHA;
+	}
+	if (ent->spawnflags & 32)
+		ent->s.renderfx |= RF_GLOW;
+	if (ent->spawnflags & 64)
+		ent->s.renderfx2 |= RF2_NOSHADOW;
+	if (ent->spawnflags & 128)
+		ent->s.effects |= EF_ROTATE;
+
+	gi.linkentity (ent);
+}
+
+/*
+QUAKED props_model (1 .5 0) (-16 -16 -16) (16 16 16) SOLID DIR_LIGHTS FULLBRIGHT SOLID_ALT ALPHA GLOW NOSHADOW ROTATE
+KPX generic mapper prop entity (g_props_model). Spawnflag 1 or 8 = solid SOLID_BBOX, default non-solid.
+*/
+void SP_props_model (edict_t *ent)
+{
+	if ((g_props_model && !g_props_model->value) || !ent->model || !ent->model[0])
+	{
+		G_FreeEdict (ent);
+		return;
+	}
+
+	gi.setmodel (ent, ent->model);
+	ent->s.skinnum = ent->skin;
+	VectorSet (ent->mins, -16, -16, -16);
+	VectorSet (ent->maxs, 16, 16, 16);
+
+	if (ent->health)
+	{
+		ent->max_health = ent->health;
+		ent->die = metal_die;
+		ent->takedamage = DAMAGE_YES;
+	}
+	if (st.height)
+		ent->maxs[2] = (g_unrestricted_keys && g_unrestricted_keys->value) ? (float)st.height : (float)((st.height + 7) & ~7);
+	if (st.distance)
+	{
+		float d = (g_unrestricted_keys && g_unrestricted_keys->value) ? (float)st.distance : (float)((st.distance + 7) & ~7);
+		ent->mins[0] = ent->mins[1] = -d;
+		ent->maxs[0] = ent->maxs[1] = d;
+	}
+
+	if (ent->spawnflags & (1 | 8))
+	{
+		ent->movetype = MOVETYPE_NONE;
+		ent->svflags |= SVF_PROP;
+		ent->solid = SOLID_BBOX;
+		ent->surfacetype = SURF_METAL;
+	}
+	else
+	{
+		ent->movetype = MOVETYPE_NONE;
+		ent->solid = SOLID_NOT;
+	}
+
+	if (ent->spawnflags & 2)
+		ent->s.renderfx2 |= RF2_DIR_LIGHTS;
+	if (ent->spawnflags & 4)
+		ent->s.renderfx |= RF_FULLBRIGHT;
 	if (ent->spawnflags & 16)
 	{
 		ent->surfacetype |= SURF_ALPHA;

@@ -3,6 +3,8 @@
 
 extern int hit;
 
+static qboolean KPX_IsBackstab (edict_t *attacker, edict_t *targ);
+
 /*
 =================
 fire_hit
@@ -83,7 +85,7 @@ This is an internal support routine used for bullet/pellet based weapons.
 =================
 */
 // JOSEPH
-static void fire_lead (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick, int te_impact, int hspread, int vspread, int mod)
+static void fire_lead_ex (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick, int te_impact, int hspread, int vspread, int mod, qboolean use_fixed, float fixed_r, float fixed_u)
 {
 	trace_t		tr, mdx_tr;
 	vec3_t		dir;
@@ -111,10 +113,39 @@ static void fire_lead (edict_t *self, vec3_t start, vec3_t aimdir, int damage, i
 		vectoangles (aimdir, dir);
 		AngleVectors (dir, forward, right, up);
 
-		if (deathmatch_value && (mod == MOD_PISTOL || mod == MOD_SILENCER))
+		if (use_fixed)
+		{
+			r = fixed_r;
+			u = fixed_u;
+		}
+		else if (deathmatch_value && (mod == MOD_PISTOL || mod == MOD_SILENCER))
 		{
 			r = 0.0;
 			u = 0.0;
+		}
+		else if (sv_no_weapon_rng && sv_no_weapon_rng->value)
+		{
+			if (hspread == 0 && vspread == 0)
+			{
+				r = 0.0f;
+				u = 0.0f;
+			}
+			else
+			{
+				static const float pat[8][2] = {
+					{  0.00f,  0.00f },
+					{  0.30f,  0.20f },
+					{ -0.30f,  0.20f },
+					{  0.40f, -0.15f },
+					{ -0.40f, -0.15f },
+					{  0.00f,  0.35f },
+					{  0.20f, -0.30f },
+					{ -0.20f, -0.30f }
+				};
+				int idx = self->client ? (self->client->kpx_tommy_shot++ & 7) : 0;
+				r = pat[idx][0] * (float)hspread;
+				u = pat[idx][1] * (float)vspread;
+			}
 		}
 		else
 		{
@@ -185,7 +216,7 @@ static void fire_lead (edict_t *self, vec3_t start, vec3_t aimdir, int damage, i
 		if (((tr.ent) && (tr.ent->s.renderfx2 & RF2_SURF_ALPHA))
 		   || ((tr.contents & MASK_ALPHA))) 
 		{
-		    if (crandom() < .93)
+		    if ((sv_no_weapon_rng && sv_no_weapon_rng->value) || (crandom() < .93))
 			{
 				VectorCopy (tr.endpos, alpha_start);
 				
@@ -275,11 +306,18 @@ static void fire_lead (edict_t *self, vec3_t start, vec3_t aimdir, int damage, i
 				VectorSubtract (end, start, dir);
 				vectoangles (dir, dir);
 				AngleVectors (dir, forward, right, up);
-				r = crandom()*hspread*2;
-				u = crandom()*vspread*2;
-				VectorMA (water_start, 8192, forward, end);
-				VectorMA (end, r, right, end);
-				VectorMA (end, u, up, end);
+				if (sv_no_weapon_rng && sv_no_weapon_rng->value)
+				{
+					VectorMA (water_start, 8192, forward, end);
+				}
+				else
+				{
+					r = crandom()*hspread*2;
+					u = crandom()*vspread*2;
+					VectorMA (water_start, 8192, forward, end);
+					VectorMA (end, r, right, end);
+					VectorMA (end, u, up, end);
+				}
 			}
 
 			// re-trace ignoring water this time
@@ -311,6 +349,12 @@ static void fire_lead (edict_t *self, vec3_t start, vec3_t aimdir, int damage, i
 			
 			if (tr.ent->takedamage)
 			{
+				if (sv_melee_balance && sv_melee_balance->value && (mod == MOD_BLACKJACK || mod == MOD_CROWBAR) &&
+					tr.ent->health > 0 && (tr.ent->client || (tr.ent->svflags & SVF_MONSTER)) &&
+					KPX_IsBackstab (self, tr.ent))
+				{
+					damage *= 2;
+				}
 			    // Point blank range shot gives more damage 
 				if (len < 64)
 				{
@@ -592,7 +636,7 @@ void fire_bullet (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int ki
 {
 	G_DoTimeShiftFor(self);
 
-	fire_lead (self, start, aimdir, damage, kick, TE_GUNSHOT, hspread, vspread, mod);
+	fire_lead_ex (self, start, aimdir, damage, kick, TE_GUNSHOT, hspread, vspread, mod, false, 0.0f, 0.0f);
 
 	G_UndoTimeShiftFor(self);
 }
@@ -611,8 +655,25 @@ void fire_shotgun (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int k
 
 	G_DoTimeShiftFor(self);
 
-	for (i = 0; i < count; i++)
-		fire_lead (self, start, aimdir, damage, kick, TE_GUNSHOT, hspread, vspread, mod);
+	if (sv_no_weapon_rng && sv_no_weapon_rng->value && count > 0)
+	{
+		for (i = 0; i < count; i++)
+		{
+			float r = 0.0f, u = 0.0f;
+			if (i > 0 && count > 1)
+			{
+				float ang = ((float)(i - 1) * (2.0f * (float)M_PI)) / (float)(count - 1);
+				r = cos (ang) * 0.65f * (float)hspread;
+				u = sin (ang) * 0.65f * (float)vspread;
+			}
+			fire_lead_ex (self, start, aimdir, damage, kick, TE_GUNSHOT, hspread, vspread, mod, true, r, u);
+		}
+	}
+	else
+	{
+		for (i = 0; i < count; i++)
+			fire_lead_ex (self, start, aimdir, damage, kick, TE_GUNSHOT, hspread, vspread, mod, false, 0.0f, 0.0f);
+	}
 
 	G_UndoTimeShiftFor(self);
 }
@@ -933,7 +994,7 @@ static void Grenade_Touch (edict_t *ent, edict_t *other, cplane_t *plane, csurfa
 	if (surf && (surf->flags & SURF_ALPHA))
 	{
 		// Grenade gets stuck in alpha surface
-		if (!(crandom() < .85))
+		if (!(sv_no_weapon_rng && sv_no_weapon_rng->value) && !(crandom() < .85))
         {
 			ent->gravity = 0; 
 			VectorClear (ent->velocity);
@@ -944,7 +1005,10 @@ static void Grenade_Touch (edict_t *ent, edict_t *other, cplane_t *plane, csurfa
 
 	if (!other->takedamage)
 	{
-		VectorSet (ent->avelocity, crandom()*1000, crandom()*1000, crandom()*1000);
+		if (sv_no_weapon_rng && sv_no_weapon_rng->value)
+			VectorSet (ent->avelocity, 200, -200, 400);
+		else
+			VectorSet (ent->avelocity, crandom()*1000, crandom()*1000, crandom()*1000);
 
 		if ((rand()%100) > 66)
 			gi.sound (ent, CHAN_VOICE, gi.soundindex ("weapons/grenade_launcher/grenade bounce1.wav"), 1, ATTN_NORM, 0);
@@ -975,9 +1039,17 @@ void fire_grenade (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int s
 	grenade = G_Spawn();
 	VectorCopy (start, grenade->s.origin);
 	VectorScale (aimdir, speed, grenade->velocity);
-	VectorMA (grenade->velocity, 200 + crandom() * 10.0, up, grenade->velocity);
-	VectorMA (grenade->velocity, crandom() * 10.0, right, grenade->velocity);
-	VectorSet (grenade->avelocity, 150*(-1 + 2*(rand()%2)), 150*crandom(), 800);
+	if (sv_no_weapon_rng && sv_no_weapon_rng->value)
+	{
+		VectorMA (grenade->velocity, 200.0f, up, grenade->velocity);
+		VectorSet (grenade->avelocity, 150, 0, 800);
+	}
+	else
+	{
+		VectorMA (grenade->velocity, 200 + crandom() * 10.0, up, grenade->velocity);
+		VectorMA (grenade->velocity, crandom() * 10.0, right, grenade->velocity);
+		VectorSet (grenade->avelocity, 150*(-1 + 2*(rand()%2)), 150*crandom(), 800);
+	}
 	VectorCopy( dir, grenade->s.angles );
 
 	// grenade->movetype = MOVETYPE_TOSS_SLIDE;//MOVETYPE_BOUNCE;
@@ -1005,6 +1077,13 @@ void fire_grenade (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int s
 
 	grenade->s.renderfx2 |= RF2_NOSHADOW;	
 	grenade->s.renderfx  |= RF_REFL_MAP;
+	if (bm_team_grenades && bm_team_grenades->value && teamplay->value && self && self->client)
+	{
+		if (self->client->pers.team == 1)
+			grenade->s.renderfx2 |= RF2_TEAM1;
+		else if (self->client->pers.team == 2)
+			grenade->s.renderfx2 |= RF2_TEAM2;
+	}
 	// END JOSEPH
 
 	gi.linkentity (grenade);
@@ -1065,8 +1144,15 @@ void fire_grenade2 (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int 
 	grenade = G_Spawn();
 	VectorCopy (start, grenade->s.origin);
 	VectorScale (aimdir, speed, grenade->velocity);
-	VectorMA (grenade->velocity, 200 + crandom() * 10.0, up, grenade->velocity);
-	VectorMA (grenade->velocity, crandom() * 10.0, right, grenade->velocity);
+	if (sv_no_weapon_rng && sv_no_weapon_rng->value)
+	{
+		VectorMA (grenade->velocity, 200.0f, up, grenade->velocity);
+	}
+	else
+	{
+		VectorMA (grenade->velocity, 200 + crandom() * 10.0, up, grenade->velocity);
+		VectorMA (grenade->velocity, crandom() * 10.0, right, grenade->velocity);
+	}
 	VectorSet (grenade->avelocity, 300, 300, 300);
 	grenade->movetype = MOVETYPE_BOUNCE;
 	grenade->clipmask = MASK_SHOT;
@@ -1075,6 +1161,13 @@ void fire_grenade2 (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int 
 	VectorClear (grenade->mins);
 	VectorClear (grenade->maxs);
 	grenade->s.modelindex = gi.modelindex ("models/objects/grenade2/tris.md2");
+	if (bm_team_grenades && bm_team_grenades->value && teamplay->value && self && self->client)
+	{
+		if (self->client->pers.team == 1)
+			grenade->s.renderfx2 |= RF2_TEAM1;
+		else if (self->client->pers.team == 2)
+			grenade->s.renderfx2 |= RF2_TEAM2;
+	}
 	grenade->owner = self;
 	grenade->touch = Grenade_Touch;
 	grenade->nextthink = level.time + timer;
@@ -2058,7 +2151,15 @@ void FlameJunc_Think( edict_t *self )
 	// move it
 	VectorMA( self->s.origin, FRAMETIME, self->velocity, self->s.origin );
 
-	tr = gi.trace( oldorg, jmins, jmaxs, self->s.origin, NULL, MASK_SOLID );
+	tr = gi.trace( oldorg, jmins, jmaxs, self->s.origin, (sv_flame_hit && sv_flame_hit->value) ? self->owner : NULL, (sv_flame_hit && sv_flame_hit->value) ? MASK_SHOT : MASK_SOLID );
+
+	if (sv_flame_hit && sv_flame_hit->value && tr.fraction < 1.0f && tr.ent && tr.ent->takedamage && tr.ent != self->owner)
+	{
+		vec3_t fdir;
+		VectorNormalize2 (self->velocity, fdir);
+		T_Damage (tr.ent, self, self->owner, fdir, tr.endpos, tr.plane.normal,
+			self->dmg * (deathmatch_value ? 3 : 1), 0, 0, MOD_FLAMETHROWER);
+	}
 
 	if (tr.fraction < 1)
 	{	// copied from ClipVelocity()
@@ -2163,7 +2264,15 @@ skip_clip:
 
 //	if (self->biketime < level.time)
 	{
-		T_RadiusDamage( self, self->owner, self->dmg * (deathmatch_value ? 3 : 1), NULL, 128, MOD_FLAMETHROWER );
+		float radius = 128.0f;
+		if (sv_flame_hit && sv_flame_hit->value)
+		{
+			float age = FLAME_LIFETIME - (self->timestamp - level.time);
+			if (age < 0.0f) age = 0.0f;
+			radius = 48.0f + age * 40.0f;
+			if (radius > 84.0f) radius = 84.0f;
+		}
+		T_RadiusDamage( self, self->owner, self->dmg * (deathmatch_value ? 3 : 1), NULL, radius, MOD_FLAMETHROWER );
 		self->biketime = level.time;
 	}
 
@@ -2228,6 +2337,42 @@ void fire_flamethrower (edict_t *self, vec3_t start, vec3_t forward, int damage,
 		}
 	}
 
+	// KPX sv_flame_hit: eliminate close-range muzzle deadzone with direct forward cone check
+	if (sv_flame_hit && sv_flame_hit->value && !(self->svflags & SVF_MONSTER))
+	{
+		int		ei;
+		edict_t	*cand;
+		vec3_t	cpos, cdir;
+		float	cdist, cdot;
+		trace_t	los;
+
+		for (ei = 1; ei < globals.num_edicts; ei++)
+		{
+			cand = &g_edicts[ei];
+			if (!cand->inuse || cand == self || !cand->takedamage || cand->health <= 0)
+				continue;
+			if (!cand->client && !(cand->svflags & SVF_MONSTER))
+				continue;
+
+			VectorAdd (cand->absmin, cand->absmax, cpos);
+			VectorScale (cpos, 0.5f, cpos);
+			VectorSubtract (cpos, start, cdir);
+			cdist = VectorNormalize (cdir);
+			if (cdist > 136.0f)
+				continue;
+			cdot = DotProduct (xforward, cdir);
+			if (cdist > 28.0f && cdot < 0.80f)
+				continue;
+
+			los = gi.trace (start, NULL, NULL, cpos, self, MASK_SOLID);
+			if (los.fraction < 1.0f && los.ent != cand)
+				continue;
+
+			T_Damage (cand, self, self, xforward, cpos, vec3_origin,
+				damage * (deathmatch_value ? 3 : 1), kick, 0, mod);
+		}
+	}
+
 	// Spawn a junction
 	junc = G_Spawn();
 	VectorMA( org, 0, forward, junc->s.origin );
@@ -2238,7 +2383,10 @@ void fire_flamethrower (edict_t *self, vec3_t start, vec3_t forward, int damage,
 
 	// move it to the fadein position
 	VectorCopy( junc->s.origin, oldorg );
-	VectorMA( junc->s.origin, (FLAME_BLUE_LENGTH/FLAME_SPEED) * 2.5, junc->velocity, junc->s.origin );
+	if (sv_flame_hit && sv_flame_hit->value)
+		VectorMA( junc->s.origin, 24.0f, forward, junc->s.origin );
+	else
+		VectorMA( junc->s.origin, (FLAME_BLUE_LENGTH/FLAME_SPEED) * 2.5, junc->velocity, junc->s.origin );
 
 	// trace the spawning location
 	tr = gi.trace ( oldorg, jmins, jmaxs, junc->s.origin, self, MASK_SOLID );
@@ -2363,6 +2511,30 @@ skip_smoke:
 }
 // END JOSEPH
 
+static qboolean KPX_IsBackstab (edict_t *attacker, edict_t *targ)
+{
+	vec3_t	ang, vfwd, to_atk;
+	float	dot;
+
+	if (!attacker || !targ)
+		return false;
+
+	ang[0] = 0.0f;
+	ang[1] = targ->s.angles[YAW];
+	ang[2] = 0.0f;
+	AngleVectors (ang, vfwd, NULL, NULL);
+	vfwd[2] = 0.0f;
+	VectorNormalize (vfwd);
+
+	VectorSubtract (attacker->s.origin, targ->s.origin, to_atk);
+	to_atk[2] = 0.0f;
+	if (VectorNormalize (to_atk) < 0.001f)
+		return false;
+
+	dot = DotProduct (vfwd, to_atk);
+	return (dot < -0.3f) ? true : false;
+}
+
 static qboolean fire_concussion (edict_t *self, vec3_t start, vec3_t aimdir, float dist, int damage, int kick, int te_impact, int hspread, int vspread, int mod)
 {
 	trace_t		tr, mdx_tr;
@@ -2383,6 +2555,92 @@ static qboolean fire_concussion (edict_t *self, vec3_t start, vec3_t aimdir, flo
 //	vec3_t		tempvec;
 	int			conweap = 0;
 	qboolean	is_mdx = false;
+
+	// KPX sv_melee_cone: forward cone sweep for pipe & crowbar before falling back to center ray
+	if (sv_melee_cone && sv_melee_cone->value && self->client && (mod == MOD_BLACKJACK || mod == MOD_CROWBAR))
+	{
+		float	cone_range = (mod == MOD_CROWBAR) ? 72.0f : 64.0f;
+		edict_t	*best = NULL;
+		float	best_dist = cone_range + 1.0f;
+		vec3_t	best_pt;
+		int		ei;
+		vec3_t	cfwd;
+
+		VectorCopy (aimdir, cfwd);
+		VectorNormalize (cfwd);
+
+		for (ei = 1; ei < globals.num_edicts; ei++)
+		{
+			edict_t	*cand = &g_edicts[ei];
+			vec3_t	closest, cdir, center;
+			float	cdist, cdot;
+			trace_t	los;
+			int		k;
+
+			if (!cand->inuse || cand == self || !cand->takedamage || cand->health <= 0)
+				continue;
+			if (!cand->client && !(cand->svflags & SVF_MONSTER))
+				continue;
+
+			for (k = 0; k < 3; k++)
+			{
+				if (start[k] < cand->absmin[k]) closest[k] = cand->absmin[k];
+				else if (start[k] > cand->absmax[k]) closest[k] = cand->absmax[k];
+				else closest[k] = start[k];
+			}
+
+			VectorSubtract (closest, start, cdir);
+			cdist = VectorNormalize (cdir);
+			if (cdist > cone_range)
+				continue;
+
+			if (cdist > 16.0f)
+			{
+				cdot = DotProduct (cfwd, cdir);
+				if (cdot < 0.65f)
+					continue;
+			}
+
+			VectorAdd (cand->absmin, cand->absmax, center);
+			VectorScale (center, 0.5f, center);
+			los = gi.trace (start, NULL, NULL, center, self, MASK_SOLID);
+			if (los.fraction < 1.0f && los.ent != cand)
+			{
+				los = gi.trace (start, NULL, NULL, closest, self, MASK_SOLID);
+				if (los.fraction < 1.0f && los.ent != cand)
+					continue;
+			}
+
+			if (cdist < best_dist)
+			{
+				best_dist = cdist;
+				best = cand;
+				VectorCopy (closest, best_pt);
+			}
+		}
+
+		if (best)
+		{
+			int		final_dmg = damage;
+			vec3_t	hit_norm;
+
+			if (sv_melee_balance && sv_melee_balance->value && KPX_IsBackstab (self, best))
+				final_dmg *= 2;
+
+			if (best->client)
+			{
+				if (infront (best, self))
+					best->client->kick_angles[0] = (float)-final_dmg;
+				else
+					best->client->kick_angles[0] = (float)final_dmg;
+			}
+
+			VectorNegate (cfwd, hit_norm);
+			gi.sound (self, CHAN_AUTO, gi.soundindex ("weapons/melee/pipehitbody.wav"), 1, ATTN_NORM, 0);
+			T_Damage (best, self, self, cfwd, best_pt, hit_norm, final_dmg, kick, 0, mod);
+			return true;
+		}
+	}
 
 	tr = gi.trace (self->s.origin, NULL, NULL, start, self, MASK_SHOT );
 	if (!(tr.fraction < 1.0))
@@ -2559,6 +2817,12 @@ static qboolean fire_concussion (edict_t *self, vec3_t start, vec3_t aimdir, flo
 			
 			if (tr.ent->takedamage)
 			{
+				if (sv_melee_balance && sv_melee_balance->value && (mod == MOD_BLACKJACK || mod == MOD_CROWBAR) &&
+					tr.ent->health > 0 && (tr.ent->client || (tr.ent->svflags & SVF_MONSTER)) &&
+					KPX_IsBackstab (self, tr.ent))
+				{
+					damage *= 2;
+				}
 			    // Point blank range shot gives more damage 
 				/*
 				VectorSubtract (tr.endpos, self->s.origin, tempvec);	

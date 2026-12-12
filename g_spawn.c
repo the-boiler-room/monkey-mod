@@ -85,6 +85,7 @@ void SP_misc_gib_head (edict_t *self);
 void SP_misc_teleporter (edict_t *self);
 void SP_misc_teleporter_dest (edict_t *self);
 void SP_misc_model (edict_t *self);
+void SP_props_model (edict_t *self);
 
 void SP_turret_breach (edict_t *self);
 void SP_turret_base (edict_t *self);
@@ -450,6 +451,7 @@ spawn_t	spawns[] = {
 	{"misc_teleporter", SP_misc_teleporter},
 	{"misc_teleporter_dest", SP_misc_teleporter_dest},
 	{"misc_model", SP_misc_model},
+	{"props_model", SP_props_model},
 	{"misc_amb4", SP_misc_amb4},
 	{"cast_bum_sit", SP_cast_bum_sit},
 /*
@@ -574,8 +576,8 @@ spawn_t	spawns[] = {
 	{"cast_bumb", SP_cast_bumb},
 	{"elements_raincloud", SP_elements_raincloud},
 	{"elements_snowcloud", SP_elements_snowcloud},
-//    {"misc_cutscene_trigger", SP_misc_cutscene_trigger},
-//    {"misc_cutscene_camera", SP_misc_cutscene_camera},
+	{"misc_cutscene_trigger", SP_misc_cutscene_trigger},
+	{"misc_cutscene_camera", SP_misc_cutscene_camera},
 	//{"props_crate", SP_props_crate},
 	//{"props_crate_32", SP_props_crate_32},
 	//{"props_crate_48", SP_props_crate_48},
@@ -602,7 +604,7 @@ spawn_t	spawns[] = {
     {"props_trashcorner", SP_props_trashcorner},
     {"props_trashbottle_vert", SP_props_trashbottle_vert},
     {"props_blimp", SP_props_blimp},
-//    {"misc_use_cutscene", SP_misc_use_cutscene},
+	{"misc_use_cutscene", SP_misc_use_cutscene},
     {"props_motorcycle_runaway", SP_props_motorcycle_runaway},
     {"trigger_hurt_fire", SP_trigger_hurt_fire},
 	{"props_shelf_fall", SP_props_shelf_fall},	
@@ -726,6 +728,47 @@ ED_CallSpawn
 Finds the spawn function for the entity and calls it
 ===============
 */
+/*
+===============
+KPX_ApplyEntityScale
+
+Applies uncapped map "scale" (ent->cast_info.scale) to any visible non-BSP
+point entity, scales solid bboxes, sets RF2_SCALE_NO_ZOFF on non-actors, and
+emits \x7Fp escale for mid-map spawns when outside Protocol 32 byte range.
+===============
+*/
+void KPX_ApplyEntityScale (edict_t *ent)
+{
+	if (!ent || !ent->inuse)
+		return;
+	if (!(g_entity_scale && g_entity_scale->value))
+		return;
+	if (!ent->s.modelindex || ent->solid == SOLID_BSP)
+		return;
+
+	if (!(ent->svflags & SVF_MONSTER) && !ent->client &&
+		(!ent->classname || strcmp (ent->classname, "dm_props_banner")))
+	{
+		if (ent->cast_info.scale <= 0.0f)
+			return;
+
+		ent->s.scale = ent->cast_info.scale - 1.0f;
+		ent->s.renderfx2 |= RF2_SCALE_NO_ZOFF;
+
+		if (ent->solid != SOLID_NOT && ent->cast_info.scale != 1.0f)
+		{
+			VectorScale (ent->mins, ent->cast_info.scale, ent->mins);
+			VectorScale (ent->maxs, ent->cast_info.scale, ent->maxs);
+			gi.linkentity (ent);
+		}
+	}
+
+	if (level.framenum > 0 && (ent->s.scale > 1.0f || ent->s.scale < -0.99f))
+	{
+		KPX_SendPatchCmd (NULL, va("escale %i %.4f\n", (int)(ent - g_edicts), ent->s.scale));
+	}
+}
+
 void ED_CallSpawn (edict_t *ent)
 {
 	spawn_t	*s;
@@ -754,6 +797,7 @@ void ED_CallSpawn (edict_t *ent)
 		if (!strcmp(item->classname, ent->classname))
 		{	// found it
 			SpawnItem (ent, item);
+			KPX_ApplyEntityScale (ent);
 			return;
 		}
 	}
@@ -778,7 +822,7 @@ void ED_CallSpawn (edict_t *ent)
 			// JOSEPH 13-APR-99
 			ent->savesolid = ent->solid;				
 		
-			if ((ent->option) && (!props->value))
+			if ((ent->option) && (!props->value) && !(sv_allow_dm_entities && sv_allow_dm_entities->value))
 			{
 				ent->svflags |= SVF_NOCLIENT;				
 				ent->solid = SOLID_NOT;
@@ -791,6 +835,8 @@ void ED_CallSpawn (edict_t *ent)
 				ent->s.renderfx2 &= ~RF2_NOSHADOW;				
 			}			
 			// END JOSEPH
+
+			KPX_ApplyEntityScale (ent);
 
 			return;
 		}
@@ -1084,6 +1130,7 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	gi.ClearObjectBoundsCached();	// make sure we wipe the cached list
 
 	memset (&level, 0, sizeof(level));
+	KPX_CutsceneLevelReset ();
 	memset (g_edicts, 0, game.maxentities * sizeof (g_edicts[0]));
 
 	strncpy (level.mapname, mapname, sizeof(level.mapname)-1);
@@ -1521,12 +1568,14 @@ Only used for the world.
 */
 void SP_worldspawn (edict_t *ent)
 {
-	// Ridah, don't allow deathmatching in single player maps
-	if (ent->count && deathmatch_value)
+	// Ridah, don't allow deathmatching in single player maps (unlocked by sv_allow_dm_entities)
+	if (ent->count && deathmatch_value && !(sv_allow_dm_entities && sv_allow_dm_entities->value))
 	{
 		gi.error("\nCannot play this map in DEATHMATCH mode.\n");
 		return;
 	}
+
+	level.map_respawn_time = (st.respawn_time > 0.0f) ? st.respawn_time : 0.0f;
 
 	// Ridah, so we can init soundindex's for voice_table's
 	gameinc++;
@@ -1557,7 +1606,10 @@ void SP_worldspawn (edict_t *ent)
 	// make some data visible to the server
 
 	// set CS_CDTRACK first so that CS_NAME can overwrite it if needed for long map names
-	gi.configstring (CS_CDTRACK, va("%i", ent->sounds) );
+	if (st.music && st.music[0])
+		gi.configstring (CS_CDTRACK, st.music);
+	else
+		gi.configstring (CS_CDTRACK, va("%i", ent->sounds) );
 
 	if (ent->message && ent->message[0])
 		gi.configstring (CS_NAME, ent->message);

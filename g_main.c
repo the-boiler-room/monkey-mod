@@ -83,6 +83,40 @@ cvar_t	*dm_cast_bum;
 cvar_t	*dm_jumppad_lock;
 cvar_t	*dm_modern_entities;
 
+// KPX General & Bagman gameplay/mapper cvars
+cvar_t	*sv_no_weapon_rng;
+cvar_t	*sv_melee_balance;
+cvar_t	*sv_visual_armor;
+cvar_t	*sv_respawn_time;
+cvar_t	*sv_item_timers;
+cvar_t	*sv_respawn_armor;
+cvar_t	*sv_respawn_health;
+cvar_t	*sv_respawn_mods;
+cvar_t	*sv_respawn_weapons;
+cvar_t	*sv_respawn_ammo;
+cvar_t	*sv_respawn_powerups;
+cvar_t	*sv_activate_range;
+cvar_t	*sv_melee_cone;
+cvar_t	*sv_flame_hit;
+cvar_t	*sv_magmod_drop_invuln;
+cvar_t	*sv_persist_pistol_mods;
+cvar_t	*g_props_model;
+cvar_t	*g_entity_scale;
+cvar_t	*sv_allow_dm_entities;
+cvar_t	*g_unrestricted_keys;
+cvar_t	*sv_dm_cutscenes;
+cvar_t	*sv_dm_spawn_fix;
+cvar_t	*cl_taunt_anim_fix;
+cvar_t	*sv_fall_impact;
+cvar_t	*bm_cash_transfer;
+cvar_t	*bm_cash_models;
+cvar_t	*bm_team_grenades;
+cvar_t	*bm_cash_particles;
+cvar_t	*bm_bag_return_near;
+cvar_t	*bm_bag_return_auto;
+cvar_t	*cl_bm_winner;
+cvar_t	*bm_team_softcoll;
+
 cvar_t	*showlights;
 
 cvar_t	*timescale;
@@ -521,7 +555,12 @@ void ExitLevel (void)
 	level.changemap = NULL;
 	level.exitintermission = 0;
 	level.intermissiontime = 0;
+	level.bm_winner_valid = false;
 	ClientEndServerFrames ();
+
+	if (level.cut_scene_time)
+		EndCutScene (NULL);
+	KPX_CutsceneLevelReset ();
 
 // RAFAEL
 	level.speaktime = 0;

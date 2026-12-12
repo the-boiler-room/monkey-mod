@@ -706,6 +706,19 @@ typedef struct
 #define	RF2_BEAM2			16384
 #define	RF2_PASSLIGHT		32768
 
+// KPX extended renderfx2 flags (bits 16..31, 100% vanilla-safe)
+#define RF2_RELOADING			0x00010000
+#define RF2_ARMOR_HEAD_SHIFT	17
+#define RF2_ARMOR_BODY_SHIFT	20
+#define RF2_ARMOR_LEGS_SHIFT	23
+#define RF2_ARMOR_MASK			7
+#define RF2_TEAM1				0x04000000
+#define RF2_TEAM2				0x08000000
+#define RF2_CASH_TIER_SHIFT		28
+#define RF2_CASH_TIER_MASK		7
+#define RF2_SCALE_NO_ZOFF		0x80000000u
+#define KPX_RF2_PLAYER_BITS		0x7FFE0000u	// bits 17..30 rebuilt every frame on players
+
 	
 // player_state_t->refdef flags
 #define	RDF_UNDERWATER		1		// warp the screen as apropriate
@@ -1050,6 +1063,7 @@ typedef enum
 // JOSEPH 17-MAY-99
 #define SPLASH_SPARKS_P     7
 // END JOSEPH
+#define SPLASH_ARMOR		8
 
 // sound channels
 // channel 0 never willingly overrides

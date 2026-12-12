@@ -1062,6 +1062,99 @@ void Cmd_Activate_f (edict_t *ent)
 		}
 	}
 
+	// KPX bm_cash_transfer: activating an alive teammate transfers carried cash up to max carry
+	if (bm_cash_transfer && bm_cash_transfer->value && deathmatch_value && (int)teamplay->value == 1 &&
+		ent->client->pers.team && (ent->client->pers.currentcash > 0 || ent->client->pers.bagcash > 0))
+	{
+		float	xfer_dist = (sv_activate_range && sv_activate_range->value) ? 56.0f : (float)(DREWACTIVATEDISTANCE * 2);
+		vec3_t	eye, fwd, dest;
+		trace_t	tr;
+		edict_t	*mate = NULL;
+
+		VectorCopy (ent->s.origin, eye);
+		eye[2] += ent->viewheight;
+		AngleVectors (ent->client->v_angle, fwd, NULL, NULL);
+		VectorMA (eye, xfer_dist + 16.0f, fwd, dest);
+
+		tr = gi.trace (eye, vec3_origin, vec3_origin, dest, ent, MASK_SHOT);
+		if (tr.ent && tr.ent->inuse && tr.ent->client && tr.ent != ent &&
+			tr.ent->health > 0 && tr.ent->solid != SOLID_NOT &&
+			tr.ent->client->pers.team == ent->client->pers.team)
+		{
+			mate = tr.ent;
+		}
+		else
+		{
+			int		ci;
+			float	best_d = xfer_dist + 24.0f;
+
+			for (ci = 1; ci <= (int)maxclients->value; ci++)
+			{
+				edict_t	*cand = &g_edicts[ci];
+				vec3_t	cpos, cdir;
+				float	cd;
+
+				if (!cand->inuse || cand == ent || !cand->client || cand->health <= 0 || cand->solid == SOLID_NOT)
+					continue;
+				if (cand->client->pers.team != ent->client->pers.team)
+					continue;
+
+				VectorCopy (cand->s.origin, cpos);
+				cpos[2] += cand->viewheight * 0.5f;
+				VectorSubtract (cpos, eye, cdir);
+				cd = VectorNormalize (cdir);
+				if (cd > best_d)
+					continue;
+				if (cd > 24.0f && DotProduct (fwd, cdir) < 0.80f)
+					continue;
+
+				tr = gi.trace (eye, NULL, NULL, cpos, ent, MASK_SOLID);
+				if (tr.fraction < 1.0f && tr.ent != cand)
+					continue;
+
+				best_d = cd;
+				mate = cand;
+			}
+		}
+
+		if (mate)
+		{
+			int	cash_xfer = 0, bag_xfer = 0, total_xfer;
+
+			if (ent->client->pers.currentcash > 0 && mate->client->pers.currentcash < MAX_CASH_PLAYER)
+			{
+				int space = MAX_CASH_PLAYER - mate->client->pers.currentcash;
+				cash_xfer = (ent->client->pers.currentcash < space) ? ent->client->pers.currentcash : space;
+				ent->client->pers.currentcash -= cash_xfer;
+				mate->client->pers.currentcash += cash_xfer;
+			}
+
+			if (ent->client->pers.bagcash > 0 && mate->client->pers.bagcash < MAX_BAGCASH_PLAYER)
+			{
+				int space = MAX_BAGCASH_PLAYER - mate->client->pers.bagcash;
+				bag_xfer = (ent->client->pers.bagcash < space) ? ent->client->pers.bagcash : space;
+				ent->client->pers.bagcash -= bag_xfer;
+				mate->client->pers.bagcash += bag_xfer;
+				if (bag_xfer > 0 && ent->client->kpx_bag_source_team)
+					mate->client->kpx_bag_source_team = ent->client->kpx_bag_source_team;
+				if (ent->client->pers.bagcash <= 0)
+					ent->client->kpx_bag_source_team = 0;
+			}
+
+			total_xfer = cash_xfer + bag_xfer;
+			if (total_xfer > 0)
+			{
+				mate->client->ps.stats[STAT_CASH_PICKUP] = total_xfer;
+				mate->client->bonus_alpha = 0.25f;
+				mate->client->bonus_alpha_color = 2;
+				gi.sound (mate, CHAN_ITEM, gi.soundindex ("world/pickups/cash.wav"), 1, ATTN_NORM, 0);
+				cprintf (ent, PRINT_HIGH, "Gave $%i to %s\n", total_xfer, mate->client->pers.netname);
+				cprintf (mate, PRINT_HIGH, "Received $%i from %s\n", total_xfer, ent->client->pers.netname);
+				return;
+			}
+		}
+	}
+
 	// JOSEPH 11-MAY-99
 	// find a usable brush entity and tag it as such
 	{
@@ -1071,13 +1164,16 @@ void Cmd_Activate_f (edict_t *ent)
 		vec3_t		dir, neworigin, endorg;	
 		float       topdistance;
 		int			directtarget;
+		float		act_dist = (sv_activate_range && sv_activate_range->value)
+						? 56.0f
+						: (float)(DREWACTIVATEDISTANCE * (1 + (deathmatch_value != 0)));
 
 		target = NULL;
 		toptarget = NULL;
 		topdistance = 10000;
 		directtarget = 0;
 
-		while (((target = findradius(target, ent->s.origin, DREWACTIVATEDISTANCE * (1 + (deathmatch_value != 0)))) || toptarget) && !directtarget)
+		while (((target = findradius(target, ent->s.origin, act_dist)) || toptarget) && !directtarget)
 		{
 			if (!target)
 				goto startyourtriggers;
@@ -1090,7 +1186,7 @@ void Cmd_Activate_f (edict_t *ent)
 			neworigin[2] += ent->viewheight;
 			
 			AngleVectors( ent->client->ps.viewangles, dir, NULL, NULL );
-			VectorMA (neworigin, DREWACTIVATEDISTANCE * (1 + (deathmatch_value != 0)), dir, dest);
+			VectorMA (neworigin, act_dist, dir, dest);
 
 			trace = gi.trace (neworigin, vec3_origin, vec3_origin, dest, ent, MASK_SOLID);
 			
@@ -1662,6 +1758,35 @@ void Cmd_Wave_f (edict_t *ent, edict_t *other, int who)
 			}
 		}
 	}
+
+	// KPX cl_taunt_anim_fix: restore stock taunt gesture animation in MonkeyMod,
+	// yielding immediately if currently firing/reloading or higher-priority anim
+	if (cl_taunt_anim_fix && cl_taunt_anim_fix->value && ent->solid != SOLID_NOT && ent->health > 0)
+	{
+		if (ent->client->anim_priority <= ANIM_WAVE &&
+			ent->client->weaponstate != WEAPON_FIRING &&
+			ent->client->weaponstate != WEAPON_RELOADING &&
+			ent->client->weaponstate != WEAPON_RELOADING_SPISTOL)
+		{
+			int rnd = rand () % 3;
+			ent->client->anim_priority = ANIM_WAVE;
+			switch (rnd)
+			{
+			case 0:
+				ent->s.frame = FRAME_tg_bird_01 - 1;
+				ent->client->anim_end = FRAME_tg_bird_10;
+				break;
+			case 1:
+				ent->s.frame = FRAME_tg_crch_grab_01 - 1;
+				ent->client->anim_end = FRAME_tg_crch_grab_16;
+				break;
+			default:
+				ent->s.frame = FRAME_tg_chin_flip_01 - 1;
+				ent->client->anim_end = FRAME_tg_chin_flip_15;
+				break;
+			}
+		}
+	}
 }
 
 /*
@@ -1800,7 +1925,7 @@ void Cmd_DropCash_f (edict_t *self)
 	{
 		if (self->client->pers.currentcash)
 		{
-			cash = SpawnTheWeapon( self, "item_cashroll" );
+			cash = SpawnTheWeapon( self, (bm_cash_models && bm_cash_models->value) ? KPX_CashItemName (self->client->pers.currentcash) : "item_cashroll" );
 			cash->currentcash = self->client->pers.currentcash;
 			self->client->pers.currentcash = 0;
 		}

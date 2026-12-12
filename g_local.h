@@ -434,6 +434,31 @@ typedef struct
 	int		lastactive;
 
 	char playerskins[MAX_CLIENTS][MAX_QPATH]; // player skin configstrings
+
+	// KPX gameplay/mapper extensions
+	float		map_respawn_time;
+
+	// KPX DM cutscene state (ported from retail SDK, upgraded for multiplayer)
+	float		cut_scene_time;
+	float		cut_scene_start_time;
+	vec3_t		cut_scene_origin;
+	vec3_t		cut_scene_angle;
+	vec3_t		cut_scene_camera_origin;
+	vec3_t		cut_scene_camera_angle;
+	float		cut_scene_end_count;
+	int			fadeendtime;
+	float		totalfade;
+	float		inversefade;
+	edict_t		*cut_scene_trigger;
+
+	// KPX Bagman intermission winner metadata (for late-joiner sync)
+	qboolean	bm_winner_valid;
+	int			bm_win_team;
+	int			bm_t1_score;
+	int			bm_t2_score;
+	int			bm_mvp_team;
+	char		bm_mvp_name[64];
+	char		bm_win_team_name[64];
 } level_locals_t;
 
 
@@ -445,6 +470,8 @@ typedef struct
 	// world vars
 	char		*sky;
 	char		*nextmap;
+	char		*music;
+	float		respawn_time;
 
 	int			lip;
 	int			distance;
@@ -758,6 +785,40 @@ extern	cvar_t	*dm_lightramp;
 extern	cvar_t	*dm_cast_bum;
 extern	cvar_t	*dm_jumppad_lock;
 extern	cvar_t	*dm_modern_entities;
+
+// KPX General & Bagman gameplay/mapper cvars
+extern	cvar_t	*sv_no_weapon_rng;
+extern	cvar_t	*sv_melee_balance;
+extern	cvar_t	*sv_visual_armor;
+extern	cvar_t	*sv_respawn_time;
+extern	cvar_t	*sv_item_timers;
+extern	cvar_t	*sv_respawn_armor;
+extern	cvar_t	*sv_respawn_health;
+extern	cvar_t	*sv_respawn_mods;
+extern	cvar_t	*sv_respawn_weapons;
+extern	cvar_t	*sv_respawn_ammo;
+extern	cvar_t	*sv_respawn_powerups;
+extern	cvar_t	*sv_activate_range;
+extern	cvar_t	*sv_melee_cone;
+extern	cvar_t	*sv_flame_hit;
+extern	cvar_t	*sv_magmod_drop_invuln;
+extern	cvar_t	*sv_persist_pistol_mods;
+extern	cvar_t	*g_props_model;
+extern	cvar_t	*g_entity_scale;
+extern	cvar_t	*sv_allow_dm_entities;
+extern	cvar_t	*g_unrestricted_keys;
+extern	cvar_t	*sv_dm_cutscenes;
+extern	cvar_t	*sv_dm_spawn_fix;
+extern	cvar_t	*cl_taunt_anim_fix;
+extern	cvar_t	*sv_fall_impact;
+extern	cvar_t	*bm_cash_transfer;
+extern	cvar_t	*bm_cash_models;
+extern	cvar_t	*bm_team_grenades;
+extern	cvar_t	*bm_cash_particles;
+extern	cvar_t	*bm_bag_return_near;
+extern	cvar_t	*bm_bag_return_auto;
+extern	cvar_t	*cl_bm_winner;
+extern	cvar_t	*bm_team_softcoll;
 
 extern	cvar_t	*showlights;
 
@@ -1449,6 +1510,26 @@ struct gclient_s
 	/* KPX Layer B 32-bit 29.3 pmove state (must remain at the end of gclient_t for v3 ABI compatibility) */
 	kpx_pmove_coords_t	kpx_pmove;
 	kpx_pmove_coords_t	kpx_old_pmove;
+
+	/* KPX gameplay extensions (appended after kpx_old_pmove to preserve all existing offsets) */
+	qboolean			kpx_pnas;
+	qboolean			kpx_manual_pistol;
+	edict_t				*kpx_last_spawn;
+	vec3_t				kpx_last_death_origin;
+	qboolean			kpx_has_death_origin;
+	float				kpx_fall_min_vz;
+	float				kpx_fall_impact_vz;	// pending landing impact for P_FallingDamage
+	int					kpx_bag_source_team;
+	int					kpx_tommy_shot;
+
+	/* KPX multiplayer cutscene per-client saved state */
+	qboolean			kpx_in_cutscene;
+	vec3_t				kpx_cs_oldpos;
+	vec3_t				kpx_cs_oldangles;
+	float				kpx_cs_oldfov;
+	solid_t				kpx_cs_oldsolid;
+	int					kpx_cs_oldmovetype;
+	int					kpx_cs_oldtakedamage;
 };
 
 
@@ -1787,6 +1868,14 @@ struct edict_s
 	char		*health_target3;
 
 	int			launch_delay; // missile launch delay
+
+	/* KPX per-entity extensions (appended at tail; globals.edict_size reports sizeof(edict_t)) */
+	float		kpx_respawn_end;
+	int			kpx_respawn_cat;
+	float		kpx_bag_near_time;
+	int			kpx_bag_team;		// stolen-bag source team (1|2) on dropped cash
+	float		kpx_bag_touch_time;
+	float		kpx_bag_expire;
 };
 
 // RAFAEL
@@ -1838,6 +1927,26 @@ static __inline void KPX_SetClientPmoveVelocity (gclient_t *cl, const vec3_t vel
 		cl->ps.pmove.velocity[i] = KPX_ClampShort (c);
 	}
 }
+
+void KPX_SendPatchCmd (edict_t *ent, const char *cmd);
+void KPX_SyncClientState (edict_t *ent);
+char *KPX_CashItemName (int amount);
+void KPX_SetupStolenBag (edict_t *cash, int source_team);
+void KPX_UpdateManualPistol (edict_t *ent, gitem_t *item);
+void KPX_EmitArmorHit (edict_t *targ, vec3_t point, vec3_t normal, int absorbed);
+void BeginCutScene (edict_t *ent);
+void NewCutSceneCamera (edict_t *ent);
+void AdjustCutSceneCamera (edict_t *ent);
+void EndCutScene (edict_t *ent);
+void KPX_CutsceneAttachClient (edict_t *client);
+void KPX_CutsceneDetachClient (edict_t *client);
+qboolean KPX_CutsceneClientThink (edict_t *ent, usercmd_t *ucmd);
+void KPX_CutsceneLevelReset (void);
+void KPX_CutsceneEndFrame (edict_t *ent);
+int KPX_ItemRespawnCategory (edict_t *ent);
+float KPX_ItemRespawnDelay (edict_t *ent, float default_delay);
+void KPX_BagmanIntermission (void);
+void KPX_ApplyEntityScale (edict_t *ent);
 
 
 extern char maplist[1024][32];

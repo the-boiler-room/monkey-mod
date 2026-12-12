@@ -233,6 +233,46 @@ void SpawnDamage (edict_t *self, int type, vec3_t origin, vec3_t normal, int dam
 	gi.multicast (origin, MULTICAST_PVS);
 }
 
+void KPX_EmitArmorHit (edict_t *targ, vec3_t point, vec3_t normal, int absorbed)
+{
+	vec3_t	pos;
+	int		cnt;
+	int		rval;
+
+	VectorCopy (point, pos);
+	if (targ && targ->client && targ->client->saved.time)
+	{
+		pos[0] += targ->client->saved.origin[0] - targ->s.origin[0];
+		pos[1] += targ->client->saved.origin[1] - targ->s.origin[1];
+		pos[2] += targ->client->saved.origin[2] - targ->s.origin[2];
+	}
+
+	cnt = (absorbed / 2) + 6;
+	if (cnt < 6)
+		cnt = 6;
+	if (cnt > 32)
+		cnt = 32;
+
+	gi.WriteByte (svc_temp_entity);
+	gi.WriteByte (TE_SPLASH);
+	gi.WriteByte (cnt);
+	gi.WritePosition (pos);
+	gi.WriteDir (normal);
+	gi.WriteByte (SPLASH_ARMOR);
+	gi.multicast (pos, MULTICAST_PVS);
+
+	if (targ)
+	{
+		rval = rand () % 3;
+		if (rval == 0)
+			gi.sound (targ, CHAN_BULLET, gi.soundindex ("weapons/bullethit_armor1.wav"), 1, ATTN_NORM, 0);
+		else if (rval == 1)
+			gi.sound (targ, CHAN_BULLET, gi.soundindex ("weapons/bullethit_armor2.wav"), 1, ATTN_NORM, 0);
+		else
+			gi.sound (targ, CHAN_BULLET, gi.soundindex ("weapons/bullethit_armor3.wav"), 1, ATTN_NORM, 0);
+	}
+}
+
 
 /*
 SpawnBloodPool
@@ -542,6 +582,8 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	int			te_sparks;
 	float		dmg;
 	vec3_t		sparkspoint;
+	qboolean	hasarmor = false;
+	int			armor_absorbed = 0;
 
 	hit = 0;
 
@@ -733,7 +775,12 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 			}
 		}
 		else
-			random = rand()%3;	
+		{
+			if (sv_no_weapon_rng && sv_no_weapon_rng->value)
+				random = 0;
+			else
+				random = rand()%3;
+		}	
 		// END JOSEPH
 
 
@@ -800,8 +847,10 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 			index = ITEM_INDEX (item);					
 					
 			// JOSEPH 5-APR-99
+			hasarmor = true;
 			if (takeshield <= targ->client->pers.inventory[ index ])
 			{
+				armor_absorbed = takeshield;
 				targ->client->pers.inventory[ index ] -= takeshield;
 				take = takehealth;
 				if (!take)
@@ -809,6 +858,7 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 			}
 			else
 			{
+				armor_absorbed = targ->client->pers.inventory[ index ];
 				takehealth = ((take - targ->client->pers.inventory[ index ])+
 					          (takefactor*targ->client->pers.inventory[ index ])); 
 				targ->client->pers.inventory[ index ] = 0;
@@ -862,7 +912,12 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 		else
 		{
 			if ((targ->svflags & SVF_MONSTER) || (client))
-				SpawnDamage (targ, TE_BLOOD, sparkspoint, normal, take);
+			{
+				if (hasarmor && mod != MOD_FALLING)
+					KPX_EmitArmorHit (targ, sparkspoint, normal, armor_absorbed);
+				else
+					SpawnDamage (targ, TE_BLOOD, sparkspoint, normal, take);
+			}
 			else
 				SpawnDamage (targ, te_sparks, sparkspoint, normal, take);
 		}
@@ -1369,6 +1424,7 @@ void T_DamageMDX (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t d
 	int			asave;
 	int			te_sparks;
 	qboolean	hasarmor = false;
+	int			armor_absorbed = 0;
 
 	hit = 0;
 
@@ -1576,11 +1632,13 @@ void T_DamageMDX (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t d
 						
 				if (takeshield <= client->pers.inventory[ index ])
 				{
+					armor_absorbed = takeshield;
 					client->pers.inventory[ index ] -= takeshield;
 					take = takehealth;
 				}
 				else
 				{
+					armor_absorbed = client->pers.inventory[ index ];
 					takehealth = ((take - client->pers.inventory[ index ])+
 								  (takefactor*client->pers.inventory[ index ])); 
 					client->pers.inventory[ index ] = 0;
@@ -1610,17 +1668,7 @@ void T_DamageMDX (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t d
 						ThrowShard (targ, "models/props/glass/glass2.md2", 16, point);
 					}
 
-					{
-						int rval;
-						rval = rand();
-						
-						if (rval > 66)
-							gi.sound(targ, CHAN_BULLET, gi.soundindex("weapons/bullethit_armor1.wav"), 1, ATTN_NORM, 0);
-						else if (rval > 33)
-							gi.sound(targ, CHAN_BULLET, gi.soundindex("weapons/bullethit_armor2.wav"), 1, ATTN_NORM, 0);
-						else
-							gi.sound(targ, CHAN_BULLET, gi.soundindex("weapons/bullethit_armor3.wav"), 1, ATTN_NORM, 0);
-					}
+					KPX_EmitArmorHit (targ, point, normal, armor_absorbed);
 
 				}
 				else

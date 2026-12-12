@@ -478,7 +478,7 @@ void plat_blocked (edict_t *self, edict_t *other)
 	}
 
 	// Ridah, small objects shouldn't hurt
-	if (VectorDistance( self->absmin, self->absmax) > 200)
+	if (self->dmg > 0 && VectorDistance( self->absmin, self->absmax) > 200)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, self->dmg, 1, 0, MOD_CRUSH);
 
 	if (self->moveinfo.state == STATE_UP)
@@ -1696,7 +1696,7 @@ void door_blocked  (edict_t *self, edict_t *other)
 				gi.dprintf ("%s inflicting damage on %s\n", self->classname, other->classname);
 		
 		// Ridah, small objects shouldn't hurt
-		if (VectorDistance( self->absmin, self->absmax) > 200)
+		if (self->dmg > 0 && VectorDistance( self->absmin, self->absmax) > 200)
 			T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, self->dmg, 1, 0, MOD_CRUSH);
 	}
 
@@ -2595,7 +2595,7 @@ void train_blocked (edict_t *self, edict_t *other)
 	self->touch_debounce_time = level.time + 0.5;
 
 	// Ridah, small objects shouldn't hurt
-	if (VectorDistance( self->absmin, self->absmax) > 200)
+	if (self->dmg > 0 && VectorDistance( self->absmin, self->absmax) > 200)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, self->dmg, 1, 0, MOD_CRUSH);
 }
 
@@ -3064,7 +3064,7 @@ void train_blocked_rotating (edict_t *self, edict_t *other)
 	self->touch_debounce_time = level.time + 0.5;
 
 	// Ridah, small objects shouldn't hurt
-	if (VectorDistance( self->absmin, self->absmax) > 200)
+	if (self->dmg > 0 && VectorDistance( self->absmin, self->absmax) > 200)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, self->dmg, 1, 0, MOD_CRUSH);
 }
 

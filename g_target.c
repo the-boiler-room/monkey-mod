@@ -115,7 +115,7 @@ When fired, the "message" key becomes the current personal computer string, and 
 */
 void SP_target_help(edict_t *ent)
 {
-	if (deathmatch_value)
+	if (deathmatch_value && !(sv_allow_dm_entities && sv_allow_dm_entities->value))
 	{	// auto-remove for deathmatch
 		G_FreeEdict (ent);
 		return;
@@ -149,7 +149,7 @@ void use_target_secret (edict_t *ent, edict_t *other, edict_t *activator)
 
 void SP_target_secret (edict_t *ent)
 {
-	if (deathmatch_value)
+	if (deathmatch_value && !(sv_allow_dm_entities && sv_allow_dm_entities->value))
 	{	// auto-remove for deathmatch
 		G_FreeEdict (ent);
 		return;
@@ -187,7 +187,7 @@ void use_target_goal (edict_t *ent, edict_t *other, edict_t *activator)
 
 void SP_target_goal (edict_t *ent)
 {
-	if (deathmatch_value)
+	if (deathmatch_value && !(sv_allow_dm_entities && sv_allow_dm_entities->value))
 	{	// auto-remove for deathmatch
 		G_FreeEdict (ent);
 		return;
@@ -772,7 +772,7 @@ void use_target_splash (edict_t *self, edict_t *other, edict_t *activator)
 
 		if (!self->count)
 			self->count = 3;
-		else
+		else if (!(g_unrestricted_keys && g_unrestricted_keys->value))
 		{
 			if (self->count < 1)
 				self->count = 1;
@@ -780,6 +780,8 @@ void use_target_splash (edict_t *self, edict_t *other, edict_t *activator)
 			if (self->count > 10)
 				self->count = 10;
 		}
+		else if (self->count < 1)
+			self->count = 1;
 
 		for (i=0; i < self->count; i++)
 		{
@@ -1380,7 +1382,7 @@ void target_lightramp_use (edict_t *self, edict_t *other, edict_t *activator)
 
 void SP_target_lightramp (edict_t *self)
 {
-	if (deathmatch_value && dm_lightramp && !dm_lightramp->value)
+	if (deathmatch_value && dm_lightramp && !dm_lightramp->value && !(sv_allow_dm_entities && sv_allow_dm_entities->value))
 	{
 		G_FreeEdict (self);
 		return;

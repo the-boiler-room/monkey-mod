@@ -116,8 +116,83 @@ gitem_t	*FindItem (char *pickup_name)
 
 //======================================================================
 
+qboolean Pickup_Health (edict_t *ent, edict_t *other);
+qboolean Pickup_Health_Large (edict_t *ent, edict_t *other);
+qboolean Pickup_Health_Small (edict_t *ent, edict_t *other);
+qboolean Pickup_Pistol_Mods (edict_t *ent, edict_t *other);
+qboolean Pickup_Armor (edict_t *ent, edict_t *other);
+
+/*
+=================
+KPX_ItemRespawnCategory
+
+0=armor, 1=health, 2=mods, 3=weapons, 4=ammo, 5=powerups (matches \x7Fp itm <cat>)
+=================
+*/
+int KPX_ItemRespawnCategory (edict_t *ent)
+{
+	gitem_t	*it;
+
+	if (!ent || !ent->item)
+		return 5;
+	it = ent->item;
+
+	if ((it->flags & IT_ARMOR) || it->pickup == Pickup_Armor)
+		return 0;
+	if (it->pickup == Pickup_Health || it->pickup == Pickup_Health_Large || it->pickup == Pickup_Health_Small)
+		return 1;
+	if (it->pickup == Pickup_Pistol_Mods)
+		return 2;
+	if (it->flags & IT_WEAPON)
+		return 3;
+	if (it->flags & IT_AMMO)
+		return 4;
+	return 5;
+}
+
+/*
+=================
+KPX_ItemRespawnDelay
+
+Per-category respawn override (sv_respawn_*), -1 keeps the stock delay.
+=================
+*/
+float KPX_ItemRespawnDelay (edict_t *ent, float default_delay)
+{
+	cvar_t	*cv = NULL;
+	float	v;
+
+	switch (KPX_ItemRespawnCategory (ent))
+	{
+	case 0: cv = sv_respawn_armor; break;
+	case 1: cv = sv_respawn_health; break;
+	case 2: cv = sv_respawn_mods; break;
+	case 3: cv = sv_respawn_weapons; break;
+	case 4: cv = sv_respawn_ammo; break;
+	default: cv = sv_respawn_powerups; break;
+	}
+
+	if (!cv || cv->value < 0)
+		return default_delay;
+
+	v = cv->value;
+	if (v > 600)
+		v = 600;
+	if (v < FRAMETIME)
+		v = FRAMETIME;
+	return v;
+}
+
 void DoRespawn (edict_t *ent)
 {
+	// KPX: clear the item cooldown wheel for the entity that was waiting
+	if (ent->kpx_respawn_end)
+	{
+		ent->kpx_respawn_end = 0;
+		if (sv_item_timers && sv_item_timers->value)
+			KPX_SendPatchCmd (NULL, va("itmc %i\n", (int)(ent - g_edicts)));
+	}
+
 	if (ent->team)
 	{
 		edict_t	*master;
@@ -145,6 +220,17 @@ void DoRespawn (edict_t *ent)
 
 void SetRespawn (edict_t *ent, float delay)
 {
+	delay = KPX_ItemRespawnDelay (ent, delay);
+
+	ent->kpx_respawn_cat = KPX_ItemRespawnCategory (ent);
+	ent->kpx_respawn_end = level.time + delay;
+	if (sv_item_timers && sv_item_timers->value)
+	{
+		KPX_SendPatchCmd (NULL, va("itm %i %.1f %.1f %.1f %i %i\n",
+			(int)(ent - g_edicts), ent->s.origin[0], ent->s.origin[1], ent->s.origin[2],
+			(int)(delay * 1000.0f), ent->kpx_respawn_cat));
+	}
+
 	ent->flags |= FL_RESPAWN;
 	ent->svflags |= SVF_NOCLIENT;
 	ent->solid = SOLID_NOT;
@@ -602,8 +688,9 @@ qboolean Pickup_Cash (edict_t *ent, edict_t *other)
 		if (other->client->pers.currentcash > MAX_CASH_PLAYER)
 		{
 			edict_t *cash;
-			cash = SpawnTheWeapon( other, "item_cashroll" );
-			cash->currentcash = (other->client->pers.currentcash - MAX_CASH_PLAYER);
+			int over = other->client->pers.currentcash - MAX_CASH_PLAYER;
+			cash = SpawnTheWeapon( other, (bm_cash_models && bm_cash_models->value) ? KPX_CashItemName (over) : "item_cashroll" );
+			cash->currentcash = over;
 			other->client->pers.currentcash = MAX_CASH_PLAYER;
 		}
 
@@ -612,16 +699,23 @@ qboolean Pickup_Cash (edict_t *ent, edict_t *other)
 	{
 		ent->currentcash = -ent->currentcash;
 		other->client->pers.bagcash += ent->currentcash;
+		if (ent->kpx_bag_team)
+			other->client->kpx_bag_source_team = ent->kpx_bag_team;
 
 		if (other->client->pers.bagcash > MAX_BAGCASH_PLAYER)
 		{
 			edict_t *cash;
-			if ((other->client->pers.bagcash - MAX_BAGCASH_PLAYER) > 100)
+			int over = other->client->pers.bagcash - MAX_BAGCASH_PLAYER;
+			if (bm_cash_models && bm_cash_models->value)
+				cash = SpawnTheWeapon( other, KPX_CashItemName (over) );
+			else if (over > 100)
 				cash = SpawnTheWeapon( other, "item_cashbaglarge" );
 			else
 				cash = SpawnTheWeapon( other, "item_cashbagsmall" );
-			cash->currentcash = -(other->client->pers.bagcash - MAX_BAGCASH_PLAYER);
+			cash->currentcash = -over;
 			other->client->pers.bagcash = MAX_BAGCASH_PLAYER;
+			// overflow keeps the stolen-bag origin so it can still auto-return
+			KPX_SetupStolenBag (cash, ent->kpx_bag_team ? ent->kpx_bag_team : other->client->kpx_bag_source_team);
 		}
 
 	}
@@ -671,6 +765,10 @@ qboolean Pickup_Pistol_Mods (edict_t *ent, edict_t *other)
 	{
 		other->client->pers.pistol_mods |= WEAPON_MOD_DAMAGE;
 		//gi.dprintf ("Pistol Mod: Damage x 2\n");
+
+		// KPX: picking up the mag mod ends spawn protection (anti_spawncamp)
+		if (sv_magmod_drop_invuln && sv_magmod_drop_invuln->value)
+			other->client->invincible_framenum = 0;
 	
 	}
 	else if (ent->count == 4)
@@ -1131,6 +1229,125 @@ static void drop_make_touchable (edict_t *ent)
 	ent->nav_data.flags |= ND_STATIC;
 	// END:		Xatrix/Ridah/Navigator/17-mar-1998
 
+}
+
+/*
+=================
+KPX stolen-bag auto-return (bm_bag_return_auto / bm_bag_return_near)
+
+A dropped bag of stolen cash remembers the team whose safe it came from
+(kpx_bag_team). While it lies on the floor it is checked every 0.5s:
+  <= 3m (120u) from the home safe  -> returned instantly (bm_bag_return_auto)
+  <= 10m (400u) from the home safe -> returned after 60s, or 15s while in
+                                      water/slime/lava (bm_bag_return_near)
+Otherwise the stock 120s expiry applies.
+=================
+*/
+#define KPX_BAG_THINK		0.5f
+#define KPX_BAG_AUTO_DIST	120.0f
+#define KPX_BAG_NEAR_DIST	400.0f
+
+static void KPX_ReturnStolenBag (edict_t *bag, edict_t *safe)
+{
+	int amount = -bag->currentcash;
+
+	if (amount > 0 && safe && safe->style >= 1 && safe->style <= 2)
+	{
+		team_cash[safe->style] += amount;
+		UpdateScore ();
+		gi.bprintf (PRINT_MEDIUM, "$%i was returned to %s's safe\n", amount, team_names[safe->style]);
+		gi.positioned_sound (safe->s.origin, safe, CHAN_ITEM, gi.soundindex ("world/doors/dr1_end.wav"), 1, 1, 0);
+	}
+	G_FreeEdict (bag);
+}
+
+static void KPX_StolenBagThink (edict_t *ent)
+{
+	edict_t	*safe = NULL, *home = NULL;
+	float	dist;
+
+	// first second after the drop: same as drop_make_touchable
+	if (ent->touch != Touch_Item && level.time >= ent->kpx_bag_touch_time)
+	{
+		ent->touch = Touch_Item;
+		ent->nav_data.flags |= ND_STATIC;
+	}
+
+	if (ent->kpx_bag_expire && level.time >= ent->kpx_bag_expire)
+	{
+		G_FreeEdict (ent);
+		return;
+	}
+
+	ent->nextthink = level.time + KPX_BAG_THINK;
+
+	if (!deathmatch_value || (int)teamplay->value != 1 || ent->currentcash >= 0 ||
+		ent->kpx_bag_team < 1 || ent->kpx_bag_team > 2)
+		return;
+
+	while ((safe = G_Find (safe, FOFS(classname), "dm_safebag")) != NULL)
+	{
+		if (safe->style == ent->kpx_bag_team)
+		{
+			home = safe;
+			break;
+		}
+	}
+	if (!home)
+		return;
+
+	dist = VectorDistance (ent->s.origin, home->s.origin);
+
+	if (bm_bag_return_auto && bm_bag_return_auto->value && dist <= KPX_BAG_AUTO_DIST)
+	{
+		KPX_ReturnStolenBag (ent, home);
+		return;
+	}
+
+	if (bm_bag_return_near && bm_bag_return_near->value && dist <= KPX_BAG_NEAR_DIST)
+	{
+		vec3_t	below;
+		int		hazard;
+		float	limit;
+
+		VectorCopy (ent->s.origin, below);
+		below[2] -= 16;
+		hazard = (gi.pointcontents (ent->s.origin) | gi.pointcontents (below)) & (CONTENTS_WATER | CONTENTS_SLIME | CONTENTS_LAVA);
+		limit = hazard ? 15.0f : 60.0f;
+
+		ent->kpx_bag_near_time += KPX_BAG_THINK;
+		if (ent->kpx_bag_near_time >= limit)
+		{
+			KPX_ReturnStolenBag (ent, home);
+			return;
+		}
+	}
+	else
+	{
+		ent->kpx_bag_near_time = 0;
+	}
+}
+
+void KPX_SetupStolenBag (edict_t *cash, int source_team)
+{
+	if (!cash)
+		return;
+
+	cash->kpx_bag_team = source_team;
+	if (source_team < 1 || source_team > 2 || cash->currentcash >= 0)
+		return;
+	if (!deathmatch_value || (int)teamplay->value != 1)
+		return;
+	if (!(bm_bag_return_auto && bm_bag_return_auto->value) && !(bm_bag_return_near && bm_bag_return_near->value))
+		return;
+
+	// replaces drop_make_touchable (Drop_Item schedules it 1s out) but keeps
+	// the same 1s pickup delay and the stock 120s cash bag expiry
+	cash->kpx_bag_near_time = 0;
+	cash->kpx_bag_touch_time = level.time + 1.0f;
+	cash->kpx_bag_expire = level.time + 1.0f + 120.0f;
+	cash->think = KPX_StolenBagThink;
+	cash->nextthink = level.time + KPX_BAG_THINK;
 }
 
 edict_t *Drop_Item (edict_t *ent, gitem_t *item)
@@ -1602,6 +1819,7 @@ void SpawnItem (edict_t *ent, gitem_t *item)
 	// END:		Xatrix/Ridah/Navigator/17-mar-1998
 
 }
+
 
 // JOSEPH 13-FEB-99
 void Use_Null (edict_t *ent, gitem_t *item)

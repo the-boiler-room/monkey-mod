@@ -1060,7 +1060,7 @@ void cast_death_use (edict_t *self)
 
 qboolean cast_start (edict_t *self)
 {
-	if (deathmatch_value)
+	if (deathmatch_value && !(sv_allow_dm_entities && sv_allow_dm_entities->value))
 	{
 		G_FreeEdict (self);
 		return false;

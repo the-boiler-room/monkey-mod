@@ -489,7 +489,16 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 
 	if (!self->deadflag && (self->health + damage > 0))
 	{
-		self->client->respawn_time = level.time + 1.0;
+		{
+			float delay = sv_respawn_time ? sv_respawn_time->value : 1.0f;
+			if (level.map_respawn_time > delay)
+				delay = level.map_respawn_time;
+			if (delay < 0.0f)
+				delay = 0.0f;
+			self->client->respawn_time = level.time + delay;
+		}
+		VectorCopy (self->s.origin, self->client->kpx_last_death_origin);
+		self->client->kpx_has_death_origin = true;
 		LookAtKiller (self, inflictor, attacker);
 		self->client->ps.pmove.pm_type = PM_DEAD;
 		ClientObituary (self, inflictor, attacker);
@@ -626,8 +635,24 @@ extern void AutoLoadWeapon( gclient_t *client, gitem_t *weapon, gitem_t *ammo );
 void InitClientPersistant (gclient_t *client)
 {
 	gitem_t		*item, *ammo;
+	int			saved_pistol_mods = 0;
+
+	// KPX sv_persist_pistol_mods: keep pistol upgrades (ROF/RELOAD/DAMAGE, NOT HMG cooling)
+	// across deathmatch respawns when DF_WEAPONS_STAY is active
+	if (deathmatch_value && sv_persist_pistol_mods && sv_persist_pistol_mods->value &&
+		((int)dmflags->value & DF_WEAPONS_STAY) && client->pers.connected &&
+		client->resp.enterframe != level.framenum)
+	{
+		saved_pistol_mods = client->pers.pistol_mods & (WEAPON_MOD_ROF | WEAPON_MOD_RELOAD | WEAPON_MOD_DAMAGE);
+	}
 
 	memset(&client->pers, 0, offsetof(client_persistant_t, team));
+
+	if (saved_pistol_mods)
+	{
+		client->pers.pistol_mods = saved_pistol_mods;
+		client->pers.hmg_shots = 0;
+	}
 
 	// JOSEPH 5-FEB-99-B
 	item = FindItem("Pipe");
@@ -881,10 +906,131 @@ spotagain:
 	return bestspot;
 }
 
+static edict_t *KPX_SelectDeathmatchSpawnPoint (edict_t *ent, qboolean team_spawnbase, qboolean farthest)
+{
+	edict_t	*spots[128];
+	float	scores[128];
+	int		candidates[128];
+	int		count, ncand, i, n;
+	edict_t	*spot;
+	float	best_score;
+
+spotagain:
+	count = 0;
+	spot = NULL;
+	while ((spot = G_Find (spot, FOFS(classname), "info_player_deathmatch")) != NULL)
+	{
+		if (teamplay->value && ent->client->pers.team && spot->style && spot->style != ent->client->pers.team)
+			continue;
+		if (team_spawnbase && spot->style != ent->client->pers.team)
+			continue;
+		if (count < 128)
+			spots[count++] = spot;
+	}
+
+	if (!count && team_spawnbase)
+	{
+		team_spawnbase = false;
+		goto spotagain;
+	}
+
+	if (!count)
+		return NULL;
+	if (count == 1)
+		return spots[0];
+
+	best_score = -1e9f;
+	for (i = 0; i < count; i++)
+	{
+		float	min_dist = 9999.0f;
+		qboolean occupied = false;
+		float	score;
+
+		spot = spots[i];
+		for (n = 1; n <= (int)maxclients->value; n++)
+		{
+			edict_t	*player = &g_edicts[n];
+			vec3_t	v;
+			float	d;
+
+			if (!player->inuse || player == ent)
+				continue;
+			if (player->health <= 0 || player->solid == SOLID_NOT)
+				continue;
+
+			VectorSubtract (spot->s.origin, player->s.origin, v);
+			d = VectorLength (v);
+			if (d <= 32.0f)
+			{
+				occupied = true;
+				min_dist = 0.0f;
+				break;
+			}
+			// In teamplay, prioritize distance from enemies over teammates
+			if (teamplay->value && ent->client->pers.team && player->client &&
+				player->client->pers.team == ent->client->pers.team)
+			{
+				d *= 1.5f;
+			}
+			if (d < min_dist)
+				min_dist = d;
+		}
+
+		score = occupied ? -10000.0f : min_dist;
+
+		// Strongly avoid repeating the player's last spawn point
+		if (spot == ent->client->kpx_last_spawn)
+			score -= 2000.0f;
+
+		// Avoid spawning right next to where the player just died
+		if (ent->client->kpx_has_death_origin && count > 2)
+		{
+			float dd = VectorDistance (spot->s.origin, ent->client->kpx_last_death_origin);
+			if (dd < 512.0f)
+				score -= (512.0f - dd) * 2.5f;
+		}
+
+		scores[i] = score;
+		if (score > best_score)
+			best_score = score;
+	}
+
+	// Pick randomly among top-tier spots so spawns stay safe and non-repetitive
+	ncand = 0;
+	{
+		float thresh;
+		if (farthest || team_spawnbase)
+			thresh = (best_score > 0.0f) ? (best_score * 0.85f) : (best_score - 128.0f);
+		else
+			thresh = (best_score > 0.0f) ? (best_score * 0.65f) : (best_score - 256.0f);
+
+		for (i = 0; i < count; i++)
+		{
+			if (scores[i] >= thresh)
+				candidates[ncand++] = i;
+		}
+	}
+
+	if (ncand <= 0)
+		return spots[rand () % count];
+
+	return spots[candidates[rand () % ncand]];
+}
+
 edict_t *SelectDeathmatchSpawnPoint (edict_t *ent)
 {
 	if (ent->client->pers.spectator == SPECTATING)
 		return SelectRandomDeathmatchSpawnPoint(ent);
+
+	if (sv_dm_spawn_fix && sv_dm_spawn_fix->value)
+	{
+		if ((int)teamplay->value == 1 && ent->client->pers.team)
+			return KPX_SelectDeathmatchSpawnPoint (ent, true, true);
+		else if ((int)(dmflags->value) & DF_SPAWN_FARTHEST)
+			return KPX_SelectDeathmatchSpawnPoint (ent, false, true);
+		else
+			return KPX_SelectDeathmatchSpawnPoint (ent, false, false);
+	}
 
 	// Ridah, in teamplay, spawn at base
 	if ((int)teamplay->value == 1 && ent->client->pers.team)
@@ -916,6 +1062,9 @@ void	SelectSpawnPoint (edict_t *ent, vec3_t origin, vec3_t angles)
 		if (!spot)
 			gi.error ("Couldn't find spawn point\n");
 	}
+
+	if (ent && ent->client)
+		ent->client->kpx_last_spawn = spot;
 
 	VectorCopy (spot->s.origin, origin);
 	origin[2] += 9;
@@ -1063,6 +1212,7 @@ void CopyToBodyQue (edict_t *ent)
 
 void respawn (edict_t *self)
 {
+	KPX_CutsceneDetachClient (self);
 	{
 		// make sure on the last death frame
 //		self->s.frame = self->client->anim_end;
@@ -1129,11 +1279,23 @@ void PutClientInServer (edict_t *ent)
 
 	ent->name_index = -1;
 
-	// clear everything but the persistant data
-	saved = client->pers;
-	memset (client, 0, sizeof(*client));
-	client->pers = saved;
-	client->resp = resp;
+	// clear everything but the persistant data (and KPX cross-spawn tail fields)
+	{
+		qboolean	saved_pnas = client->kpx_pnas;
+		edict_t		*saved_last_spawn = client->kpx_last_spawn;
+		vec3_t		saved_death_origin;
+		qboolean	saved_has_death = client->kpx_has_death_origin;
+
+		VectorCopy (client->kpx_last_death_origin, saved_death_origin);
+		saved = client->pers;
+		memset (client, 0, sizeof(*client));
+		client->pers = saved;
+		client->resp = resp;
+		client->kpx_pnas = saved_pnas;
+		client->kpx_last_spawn = saved_last_spawn;
+		VectorCopy (saved_death_origin, client->kpx_last_death_origin);
+		client->kpx_has_death_origin = saved_has_death;
+	}
 
 	// copy some data from the client to the entity
 	FetchClientEntData (ent);
@@ -1490,6 +1652,9 @@ void ClientBeginDeathmatch (edict_t *ent)
 
 	if (save && ent->solid == SOLID_NOT)
 		ent->client->showscores = save;
+
+	KPX_SyncClientState (ent);
+	KPX_CutsceneAttachClient (ent);
 }
 
 
@@ -1865,6 +2030,10 @@ skipskin:
 	s = Info_ValueForKey (userinfo, "hand");
 	if (s[0]) ent->client->pers.hand = atoi(s);
 
+	// KPX cl_pistol_no_autoswitch per-client userinfo preference
+	s = Info_ValueForKey (userinfo, "pnas");
+	ent->client->kpx_pnas = (s[0] && atoi(s) != 0) ? true : false;
+
 	// save off the userinfo in case we want to check something later
 	strncpy (ent->client->pers.userinfo, userinfo, sizeof(ent->client->pers.userinfo)-1);
 }
@@ -2007,6 +2176,7 @@ void ClientDisconnect (edict_t *ent)
 
 	if (ent->inuse)
 	{
+		KPX_CutsceneDetachClient (ent);
 		if (ent->solid != SOLID_NOT) DropCash(ent);
 		if (ent->client->resp.vote == CALLED_VOTE)
 			level.voteset = NO_VOTES;
@@ -2170,6 +2340,9 @@ void ClientThink (edict_t *ent, usercmd_t *ucmd)
 		return;
 	}
 
+	if (KPX_CutsceneClientThink (ent, ucmd))
+		return;
+
 	pm_passent = ent;
 
 	// set up for pmove
@@ -2305,6 +2478,39 @@ chasing:
 	client->ps.pmove.gravity = sv_gravity->value;
 	pm.s = client->ps.pmove;
 
+	// KPX sv_fall_impact & bm_team_softcoll: snapshot pre-pmove state and temporarily
+	// disable teammate solid collision around Pmove (no relink required)
+	{
+		edict_t	*pre_ground = ent->groundentity;
+		float	pre_vz = ent->velocity[2];
+		edict_t	*soft_ents[MAX_CLIENTS];
+		int		soft_count = 0;
+
+		if (sv_fall_impact && sv_fall_impact->value)
+		{
+			if (ent->movetype == MOVETYPE_NOCLIP || ent->waterlevel == 3 || ent->deadflag)
+				client->kpx_fall_min_vz = 0.0f;
+			else if (!ent->groundentity && ent->velocity[2] < client->kpx_fall_min_vz)
+				client->kpx_fall_min_vz = ent->velocity[2];
+		}
+
+		if (bm_team_softcoll && bm_team_softcoll->value && deathmatch_value && teamplay->value &&
+			client->pers.team && ent->solid == SOLID_BBOX && ent->health > 0 && ent->movetype == MOVETYPE_WALK)
+		{
+			for (i = 1; i <= (int)maxclients->value; i++)
+			{
+				edict_t *mate = &g_edicts[i];
+				if (mate == ent || !mate->inuse || !mate->client)
+					continue;
+				if (mate->client->pers.team != client->pers.team)
+					continue;
+				if (mate->solid != SOLID_BBOX || mate->health <= 0)
+					continue;
+				mate->solid = SOLID_NOT;
+				soft_ents[soft_count++] = mate;
+			}
+		}
+
 	if (kpx_active && kpx_PmoveEx)
 	{
 		int pm_org32[3];
@@ -2405,6 +2611,92 @@ chasing:
 		{
 			ent->s.origin[i] = pm.s.origin[i]*0.125;
 			ent->velocity[i] = pm.s.velocity[i]*0.125;
+		}
+	}
+
+		// Restore teammates' SOLID_BBOX immediately after Pmove and apply gentle overlap push
+		if (soft_count > 0)
+		{
+			vec3_t	push = {0, 0, 0};
+
+			for (i = 0; i < soft_count; i++)
+				soft_ents[i]->solid = SOLID_BBOX;
+
+			for (i = 0; i < soft_count; i++)
+			{
+				edict_t *mate = soft_ents[i];
+				float dx = ent->s.origin[0] - mate->s.origin[0];
+				float dy = ent->s.origin[1] - mate->s.origin[1];
+				float dz = ent->s.origin[2] - mate->s.origin[2];
+				float dist2 = dx * dx + dy * dy;
+
+				if (fabs (dz) < 72.0f && dist2 < 32.0f * 32.0f)
+				{
+					float d = (float)sqrt (dist2);
+					float nx, ny, frac;
+					if (d < 0.01f)
+					{
+						nx = (ent > mate) ? 1.0f : -1.0f;
+						ny = 0.0f;
+					}
+					else
+					{
+						nx = dx / d;
+						ny = dy / d;
+					}
+					frac = (32.0f - d) / 32.0f;
+					push[0] += nx * frac * 140.0f;
+					push[1] += ny * frac * 140.0f;
+				}
+			}
+
+			if (push[0] || push[1])
+			{
+				float plen = (float)sqrt (push[0] * push[0] + push[1] * push[1]);
+				float dt = (ucmd->msec > 0) ? (ucmd->msec * 0.01f) : 0.1f;
+				if (dt > 1.0f)
+					dt = 1.0f;
+				if (plen > 140.0f)
+				{
+					push[0] *= 140.0f / plen;
+					push[1] *= 140.0f / plen;
+				}
+				ent->velocity[0] += push[0] * dt;
+				ent->velocity[1] += push[1] * dt;
+			}
+		}
+
+		// Capture peak downward impact velocity at ground contact (sv_fall_impact)
+		if (sv_fall_impact && sv_fall_impact->value && ent->movetype != MOVETYPE_NOCLIP && !ent->deadflag)
+		{
+			if (pm.waterlevel == 3)
+			{
+				client->kpx_fall_min_vz = 0.0f;
+			}
+			else if (pm.groundentity)
+			{
+				if (!pre_ground)
+				{
+					float impact = (pre_vz < client->kpx_fall_min_vz) ? pre_vz : client->kpx_fall_min_vz;
+					if (impact < client->kpx_fall_impact_vz)
+						client->kpx_fall_impact_vz = impact;
+				}
+				client->kpx_fall_min_vz = 0.0f;
+			}
+			else
+			{
+				if (!pre_ground && pre_vz < -200.0f && ent->velocity[2] > pre_vz + 100.0f)
+				{
+					float impact = (pre_vz < client->kpx_fall_min_vz) ? pre_vz : client->kpx_fall_min_vz;
+					if (impact < client->kpx_fall_impact_vz)
+						client->kpx_fall_impact_vz = impact;
+					client->kpx_fall_min_vz = (ent->velocity[2] < 0.0f) ? ent->velocity[2] : 0.0f;
+				}
+				else if (ent->velocity[2] < client->kpx_fall_min_vz)
+				{
+					client->kpx_fall_min_vz = ent->velocity[2];
+				}
+			}
 		}
 	}
 
@@ -2759,6 +3051,9 @@ void ClientBeginServerFrame (edict_t *ent)
 	if (level.intermissiontime)
 		return;
 
+	if (level.cut_scene_time)
+		return;
+
 	if (client->pers.spectator != SPECTATING && curtime-client->pers.lastpacket >= 5000)
 	{
 		// 5 seconds since last contact from the client
@@ -2944,10 +3239,11 @@ void ClientRejoin(edict_t *ent, qboolean rejoin)
 void DropCash(edict_t *self)
 {
 	edict_t *cash;
+	qboolean kpx_models = (bm_cash_models && bm_cash_models->value);
 
 	if (self->client->pers.currentcash)
 	{
-		cash = SpawnTheWeapon( self, "item_cashroll" );
+		cash = SpawnTheWeapon( self, kpx_models ? KPX_CashItemName (self->client->pers.currentcash) : "item_cashroll" );
 		cash->currentcash = self->client->pers.currentcash;
 		self->client->pers.currentcash = 0;
 
@@ -2962,7 +3258,9 @@ void DropCash(edict_t *self)
 
 	if (self->client->pers.bagcash)
 	{
-		if (self->client->pers.bagcash > 100)
+		if (kpx_models)
+			cash = SpawnTheWeapon( self, KPX_CashItemName (self->client->pers.bagcash) );
+		else if (self->client->pers.bagcash > 100)
 			cash = SpawnTheWeapon( self, "item_cashbaglarge" );
 		else
 			cash = SpawnTheWeapon( self, "item_cashbagsmall" );
@@ -2971,6 +3269,10 @@ void DropCash(edict_t *self)
 
 		cash->currentcash = -self->client->pers.bagcash;
 		self->client->pers.bagcash = 0;
+
+		// KPX: remember which safe this bag was stolen from (auto-return)
+		KPX_SetupStolenBag (cash, self->client->kpx_bag_source_team);
+		self->client->kpx_bag_source_team = 0;
 
 		cash->velocity[0] = crandom() * 100;
 		cash->velocity[1] = crandom() * 100;

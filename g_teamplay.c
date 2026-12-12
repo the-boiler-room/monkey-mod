@@ -292,6 +292,7 @@ void safebag_touch( edict_t *self, edict_t *other, cplane_t *plane, csurface_t *
 
 			other->client->pers.currentcash = 0;
 			other->client->pers.bagcash = 0;
+			other->client->kpx_bag_source_team = 0;
 
 			gi.sound(other, CHAN_ITEM, gi.soundindex("world/pickups/cash.wav"), 1, 3, 0);
 
@@ -338,6 +339,7 @@ void safebag_touch( edict_t *self, edict_t *other, cplane_t *plane, csurface_t *
 			last_safe_withdrawal[self->style] = level.time;
 
 			other->client->resp.stole += amount;
+			other->client->kpx_bag_source_team = self->style;
 		}
 
 	}

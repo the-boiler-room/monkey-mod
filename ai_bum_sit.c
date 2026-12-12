@@ -235,7 +235,7 @@ void SP_cast_bum_sit (edict_t *self)
 	int		skin;
 	size_t	art_len = 0;
 
-	if (deathmatch_value && dm_cast_bum && !dm_cast_bum->value)
+	if (deathmatch_value && dm_cast_bum && !dm_cast_bum->value && !(sv_allow_dm_entities && sv_allow_dm_entities->value))
 	{
 		G_FreeEdict (self);
 		return;

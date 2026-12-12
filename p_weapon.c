@@ -151,7 +151,16 @@ qboolean Pickup_Weapon (edict_t *ent, edict_t *other)
 	if (deathmatch_value)
 	{
 		if (other->client->pers.weapon != ent->item && auto_reload && (other->client->pers.weapon == FindItem ("Pistol") || other->client->pers.weapon == FindItem ("Pipe") ))
-			other->client->newweapon = ent->item;
+		{
+			qboolean skip_switch = false;
+			if (other->client->kpx_pnas && (other->client->pers.weapon == FindItem ("Pistol") || other->client->pers.weapon == FindItem ("SPistol")))
+			{
+				if ((other->client->pers.pistol_mods & WEAPON_MOD_DAMAGE) || other->client->kpx_manual_pistol)
+					skip_switch = true;
+			}
+			if (!skip_switch)
+				other->client->newweapon = ent->item;
+		}
 	}
 	else
 	{
@@ -733,6 +742,7 @@ void Use_Weapon (edict_t *ent, gitem_t *item)
 
 	// change to this weapon when down
 	ent->client->newweapon = item;
+	KPX_UpdateManualPistol (ent, item);
 }
 
 // RAFAEL 14-APR-98
@@ -793,6 +803,7 @@ void Use_Weapon2 (edict_t *ent, gitem_t *item)
 
 	// change to this weapon when down
 	ent->client->newweapon = item;
+	KPX_UpdateManualPistol (ent, item);
 	
 }
 // END 14-APR-98
@@ -1094,7 +1105,7 @@ void Weapon_Generic (edict_t *ent, int FRAME_ACTIVATE_LAST, int FRAME_FIRE_LAST,
 
 		// JOSEPH 5-FEB-99-B
 		// Blackjack hack
-        if ((ent->client->ps.gunframe == 9) &&
+        if ((ent->client->ps.gunframe == ((sv_melee_cone && sv_melee_cone->value) ? 10 : 9)) &&
 			(!((ent->client->latched_buttons|ent->client->buttons) & BUTTON_ATTACK)) &&
 			(!strcmp(ent->client->pers.weapon->pickup_name, "Pipe")))
 		{
@@ -1105,7 +1116,7 @@ void Weapon_Generic (edict_t *ent, int FRAME_ACTIVATE_LAST, int FRAME_FIRE_LAST,
 
 		// JOSEPH 19-JAN-99
 		// Crowbar hack
-        else if ((ent->client->ps.gunframe == 9) &&
+        else if ((ent->client->ps.gunframe == ((sv_melee_cone && sv_melee_cone->value) ? 10 : 9)) &&
 			(!((ent->client->latched_buttons|ent->client->buttons) & BUTTON_ATTACK)) &&
 			(!strcmp(ent->client->pers.weapon->pickup_name, "Crowbar")))
 		{
@@ -1420,7 +1431,7 @@ void Weapon_Blackjack_Hit (edict_t *ent)
 	int		damage;
 
 	if (deathmatch_value)
-		damage = 10;
+		damage = (sv_melee_balance && sv_melee_balance->value) ? 25 : 10;
 	else
 		damage = 8;// - (int)(skill->value-1);
 
@@ -1432,6 +1443,7 @@ void Weapon_Blackjack (edict_t *ent)
 {
 	static int	pause_frames[]	= {0, 0};
 	static int	fire_frames[]	= {8, 11, 0};
+	static int	fire_frames_cone[] = {9, 12, 0};
 	
 	
 	if (ent->client->ps.gunframe < 5)
@@ -1440,7 +1452,9 @@ void Weapon_Blackjack (edict_t *ent)
 		ent->client->ps.rdflags &= ~RDF_SKINPLUSPLUS;
 	}
 	
-	Weapon_Generic (ent, 5, 13, 31, 36, pause_frames, fire_frames, Weapon_Blackjack_Hit);
+	Weapon_Generic (ent, 5, 13, 31, 36, pause_frames,
+		(sv_melee_cone && sv_melee_cone->value) ? fire_frames_cone : fire_frames,
+		Weapon_Blackjack_Hit);
 
 	ent->client->ps.model_parts[PART_BODY].invisible_objects = 0;
 	
@@ -1499,6 +1513,7 @@ void Weapon_Crowbar (edict_t *ent)
 {
 	static int	pause_frames[]	= {0, 0};
 	static int	fire_frames[]	= {8, 11, 0};
+	static int	fire_frames_cone[] = {9, 12, 0};
 	
 	
 	if (ent->client->ps.gunframe < 5)
@@ -1507,7 +1522,9 @@ void Weapon_Crowbar (edict_t *ent)
 		ent->client->ps.rdflags &= ~RDF_SKINPLUSPLUS;
 	}
 	
-	Weapon_Generic (ent, 5, 13, 31, 36, pause_frames, fire_frames, Weapon_Crowbar_Hit);
+	Weapon_Generic (ent, 5, 13, 31, 36, pause_frames,
+		(sv_melee_cone && sv_melee_cone->value) ? fire_frames_cone : fire_frames,
+		Weapon_Crowbar_Hit);
 
 	ent->client->ps.model_parts[PART_BODY].invisible_objects = 0;
 	
@@ -2158,12 +2175,23 @@ void Tommygun_Fire (edict_t *ent)
 		damage /= 2;
 
 	// Bounce
-	for (i=1 ; i<3 ; i++)
+	if (sv_no_weapon_rng && sv_no_weapon_rng->value)
 	{
-		ent->client->kick_origin[i] = crandom() * 0.22;
-		ent->client->kick_angles[i] = crandom() * 0.6;
+		ent->client->kick_origin[0] = 0.0f;
+		ent->client->kick_origin[1] = 0.0f;
+		ent->client->kick_origin[2] = 0.0f;
+		ent->client->kick_angles[1] = 0.0f;
+		ent->client->kick_angles[2] = 0.0f;
 	}
-	ent->client->kick_origin[0] = crandom() * 0.22;
+	else
+	{
+		for (i=1 ; i<3 ; i++)
+		{
+			ent->client->kick_origin[i] = crandom() * 0.22;
+			ent->client->kick_angles[i] = crandom() * 0.6;
+		}
+		ent->client->kick_origin[0] = crandom() * 0.22;
+	}
 	// ent->client->kick_angles[0] = ent->client->machinegun_shots * -.5;
 
 	// get start / end positions
@@ -2304,7 +2332,7 @@ void FlameThrower_Fire (edict_t *ent)
 		return;
 	}
 
-	if (deathmatch_value && rand()%2)
+	if (deathmatch_value && !(sv_no_weapon_rng && sv_no_weapon_rng->value) && rand()%2)
 		damage = 1;
 
 	if (ent->health <= 0)
@@ -3019,7 +3047,10 @@ void weapon_rocketlauncher_fire (edict_t *ent)
 		return;
 	}
 
-	damage = 100 + (int)(random() * 20.0);
+	if (sv_no_weapon_rng && sv_no_weapon_rng->value)
+		damage = 110;
+	else
+		damage = 100 + (int)(random() * 20.0);
 	radius_damage = 120;
 	damage_radius = 180;	// 256;
 	if (is_quad)

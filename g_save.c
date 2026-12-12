@@ -183,6 +183,8 @@ field_t fields[] = {
 
 	{"fogdensity2", STOFS(fogdensity2), F_FLOAT, FFL_SPAWNTEMP}, 
 	{"fogval2", STOFS(fogval2), F_VECTOR, FFL_SPAWNTEMP},
+	{"music", STOFS(music), F_LSTRING, FFL_SPAWNTEMP},
+	{"respawn_time", STOFS(respawn_time), F_FLOAT, FFL_SPAWNTEMP},
 
 
 	{0, 0, 0, 0}
@@ -317,6 +319,40 @@ void InitGame (void)
 	dm_cast_bum = gi.cvar ("dm_cast_bum", "1", 0);
 	dm_jumppad_lock = gi.cvar ("dm_jumppad_lock", "1", 0);
 	dm_modern_entities = gi.cvar ("dm_modern_entities", "1", 0);
+
+	// KPX General & Bagman gameplay/mapper cvars (contract #8)
+	sv_no_weapon_rng = gi.cvar ("sv_no_weapon_rng", "1", 0);
+	sv_melee_balance = gi.cvar ("sv_melee_balance", "1", 0);
+	sv_visual_armor = gi.cvar ("sv_visual_armor", "1", 0);
+	sv_respawn_time = gi.cvar ("sv_respawn_time", "1.0", 0);
+	sv_item_timers = gi.cvar ("sv_item_timers", "1", 0);
+	sv_respawn_armor = gi.cvar ("sv_respawn_armor", "-1", 0);
+	sv_respawn_health = gi.cvar ("sv_respawn_health", "-1", 0);
+	sv_respawn_mods = gi.cvar ("sv_respawn_mods", "-1", 0);
+	sv_respawn_weapons = gi.cvar ("sv_respawn_weapons", "-1", 0);
+	sv_respawn_ammo = gi.cvar ("sv_respawn_ammo", "-1", 0);
+	sv_respawn_powerups = gi.cvar ("sv_respawn_powerups", "-1", 0);
+	sv_activate_range = gi.cvar ("sv_activate_range", "1", 0);
+	sv_melee_cone = gi.cvar ("sv_melee_cone", "1", 0);
+	sv_flame_hit = gi.cvar ("sv_flame_hit", "1", 0);
+	sv_magmod_drop_invuln = gi.cvar ("sv_magmod_drop_invuln", "1", 0);
+	sv_persist_pistol_mods = gi.cvar ("sv_persist_pistol_mods", "1", 0);
+	g_props_model = gi.cvar ("g_props_model", "1", 0);
+	g_entity_scale = gi.cvar ("g_entity_scale", "1", 0);
+	sv_allow_dm_entities = gi.cvar ("sv_allow_dm_entities", "1", 0);
+	g_unrestricted_keys = gi.cvar ("g_unrestricted_keys", "1", 0);
+	sv_dm_cutscenes = gi.cvar ("sv_dm_cutscenes", "1", 0);
+	sv_dm_spawn_fix = gi.cvar ("sv_dm_spawn_fix", "1", 0);
+	cl_taunt_anim_fix = gi.cvar ("cl_taunt_anim_fix", "1", 0);
+	sv_fall_impact = gi.cvar ("sv_fall_impact", "1", 0);
+	bm_cash_transfer = gi.cvar ("bm_cash_transfer", "1", 0);
+	bm_cash_models = gi.cvar ("bm_cash_models", "1", 0);
+	bm_team_grenades = gi.cvar ("bm_team_grenades", "1", 0);
+	bm_cash_particles = gi.cvar ("bm_cash_particles", "1", 0);
+	bm_bag_return_near = gi.cvar ("bm_bag_return_near", "1", 0);
+	bm_bag_return_auto = gi.cvar ("bm_bag_return_auto", "1", 0);
+	cl_bm_winner = gi.cvar ("cl_bm_winner", "1", 0);
+	bm_team_softcoll = gi.cvar ("bm_team_softcoll", "1", 0);
 
 	showlights =  gi.cvar ("showlights", "0", 0);
 

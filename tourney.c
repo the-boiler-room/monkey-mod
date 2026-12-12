@@ -81,6 +81,7 @@ void MatchSetup () // Places the server in prematch mode
 		return;
 
 	level.intermissiontime = 0;
+	level.bm_winner_valid = false;
 	level.modeset = MATCHSETUP;
 	level.startframe = level.framenum;
 
@@ -147,6 +148,7 @@ void MatchStart()  // start the match
 	edict_t		*ent;
 		
 	level.intermissiontime = 0;
+	level.bm_winner_valid = false;
 	level.player_num = 0;
 	level.modeset = MATCHCOUNT;
 	level.startframe = level.framenum;
