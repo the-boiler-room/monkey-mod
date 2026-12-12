@@ -790,6 +790,8 @@ extern	cvar_t	*dm_modern_entities;
 extern	cvar_t	*sv_no_weapon_rng;
 extern	cvar_t	*sv_melee_balance;
 extern	cvar_t	*sv_visual_armor;
+extern	cvar_t	*sv_killer_armor;
+extern	cvar_t	*sv_killer_health;
 extern	cvar_t	*sv_respawn_time;
 extern	cvar_t	*sv_item_timers;
 extern	cvar_t	*sv_respawn_armor;

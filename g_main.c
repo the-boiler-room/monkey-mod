@@ -87,6 +87,8 @@ cvar_t	*dm_modern_entities;
 cvar_t	*sv_no_weapon_rng;
 cvar_t	*sv_melee_balance;
 cvar_t	*sv_visual_armor;
+cvar_t	*sv_killer_armor;
+cvar_t	*sv_killer_health;
 cvar_t	*sv_respawn_time;
 cvar_t	*sv_item_timers;
 cvar_t	*sv_respawn_armor;
