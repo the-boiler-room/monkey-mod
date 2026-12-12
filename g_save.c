@@ -314,6 +314,7 @@ void InitGame (void)
 	dm_ragdoll_corpses = gi.cvar ("dm_ragdoll_corpses", "1", CVAR_SERVERINFO);
 	dm_gore = gi.cvar ("dm_gore", "1", CVAR_SERVERINFO);
 	dm_lightramp = gi.cvar ("dm_lightramp", "1", 0);
+	dm_cast_bum = gi.cvar ("dm_cast_bum", "1", 0);
 
 	showlights =  gi.cvar ("showlights", "0", 0);
 

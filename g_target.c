@@ -1288,7 +1288,7 @@ void target_lightramp_think (edict_t *self)
 			self->movedir[0] = 0;
 			if (self->spawnflags & 1)
 				self->movedir[2] *= -1;
-			if (--self->count == 0)
+			if (self->count > 0 && --self->count == 0)
 			{
 				self->think = G_FreeEdict;
 				self->nextthink = level.time + 1;
@@ -1321,7 +1321,7 @@ void target_lightramp_think (edict_t *self)
 				self->timestamp = level.time;
 				self->nextthink = level.time + FRAMETIME;
 			}
-			else if (--self->count == 0)
+			else if (self->count > 0 && --self->count == 0)
 			{
 				self->think = G_FreeEdict;
 				self->nextthink = level.time + 1;
@@ -1337,7 +1337,8 @@ void target_lightramp_use (edict_t *self, edict_t *other, edict_t *activator)
 		if (self->spawnflags & 0x80)
 		{
 			self->spawnflags &= ~0x80;
-			target_lightramp_think (self);
+			if (self->enemy)
+				target_lightramp_think (self);
 			return;
 		}
 		self->spawnflags |= 0x80;

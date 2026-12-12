@@ -235,6 +235,12 @@ void SP_cast_bum_sit (edict_t *self)
 	int		skin;
 	size_t	art_len = 0;
 
+	if (deathmatch_value && dm_cast_bum && !dm_cast_bum->value)
+	{
+		G_FreeEdict (self);
+		return;
+	}
+
 	self->movetype = MOVETYPE_STEP;
 	self->solid = SOLID_BBOX;
 	VectorSet (self->mins, -24, -24, -24);
