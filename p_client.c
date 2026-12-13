@@ -2601,14 +2601,21 @@ chasing:
 		if (bm_team_softcoll && bm_team_softcoll->value && deathmatch_value && teamplay->value &&
 			client->pers.team && ent->solid == SOLID_BBOX && ent->health > 0 && ent->movetype == MOVETYPE_WALK)
 		{
+			float ent_feet = ent->s.origin[2] + ent->mins[2];
+			float ent_head = ent->s.origin[2] + ent->maxs[2];
 			for (i = 1; i <= (int)maxclients->value; i++)
 			{
 				edict_t *mate = &g_edicts[i];
+				float oth_feet, oth_head;
 				if (mate == ent || !mate->inuse || !mate->client)
 					continue;
 				if (mate->client->pers.team != client->pers.team)
 					continue;
-				if (mate->solid != SOLID_BBOX || mate->health <= 0)
+				if (mate->solid != SOLID_BBOX || mate->health <= 0 || mate->deadflag)
+					continue;
+				oth_feet = mate->s.origin[2] + mate->mins[2];
+				oth_head = mate->s.origin[2] + mate->maxs[2];
+				if (ent_feet >= oth_head - 8.0f || oth_feet >= ent_head - 8.0f)
 					continue;
 				mate->solid = SOLID_NOT;
 				soft_ents[soft_count++] = mate;
@@ -2718,55 +2725,121 @@ chasing:
 		}
 	}
 
-		// Restore teammates' SOLID_BBOX immediately after Pmove and apply gentle overlap push
+		// Restore teammates' SOLID_BBOX immediately after Pmove, slow slightly, and nudge both players aside
 		if (soft_count > 0)
 		{
-			vec3_t	push = {0, 0, 0};
+			float dt = (float)ucmd->msec * 0.001f;
+			float push_x = 0.0f, push_y = 0.0f;
+			float max_overlap = 0.0f;
+			float ent_feet = ent->s.origin[2] + ent->mins[2];
+			float ent_head = ent->s.origin[2] + ent->maxs[2];
 
 			for (i = 0; i < soft_count; i++)
 				soft_ents[i]->solid = SOLID_BBOX;
 
+			if (dt < 0.001f) dt = 0.001f;
+			if (dt > 0.1f) dt = 0.1f;
+
 			for (i = 0; i < soft_count; i++)
 			{
 				edict_t *mate = soft_ents[i];
-				float dx = ent->s.origin[0] - mate->s.origin[0];
-				float dy = ent->s.origin[1] - mate->s.origin[1];
-				float dz = ent->s.origin[2] - mate->s.origin[2];
-				float dist2 = dx * dx + dy * dy;
+				float oth_feet = mate->s.origin[2] + mate->mins[2];
+				float oth_head = mate->s.origin[2] + mate->maxs[2];
+				float dx, dy, dist2d, rx, ry, tx, ty, side, nx, ny, nlen, frac, scale;
+				float vlen, cur_proj, max_v, add_v;
 
-				if (fabs (dz) < 72.0f && dist2 < 32.0f * 32.0f)
+				if (ent_feet >= oth_head - 8.0f || oth_feet >= ent_head - 8.0f)
+					continue;
+
+				dx = ent->s.origin[0] - mate->s.origin[0];
+				dy = ent->s.origin[1] - mate->s.origin[1];
+				dist2d = (float)sqrt (dx * dx + dy * dy);
+				if (dist2d >= 32.0f)
+					continue;
+
+				vlen = (float)sqrt (ent->velocity[0] * ent->velocity[0] + ent->velocity[1] * ent->velocity[1]);
+				if (dist2d < 0.5f)
 				{
-					float d = (float)sqrt (dist2);
-					float nx, ny, frac;
-					if (d < 0.01f)
-					{
-						nx = (ent > mate) ? 1.0f : -1.0f;
-						ny = 0.0f;
-					}
+					int pair_seed = (int)(ent - g_edicts) + (int)(mate - g_edicts);
+					float ang = (float)(pair_seed & 7) * 0.78539816f;
+					float sgn = (ent > mate) ? 1.0f : -1.0f;
+					rx = sgn * (float)cos (ang);
+					ry = sgn * (float)sin (ang);
+					dist2d = 0.0f;
+				}
+				else
+				{
+					rx = dx / dist2d;
+					ry = dy / dist2d;
+				}
+
+				if (vlen > 20.0f)
+				{
+					float lat_pos;
+					tx = -ent->velocity[1] / vlen;
+					ty =  ent->velocity[0] / vlen;
+					lat_pos = dx * tx + dy * ty;
+					if (lat_pos > 1.0f)
+						side = 1.0f;
+					else if (lat_pos < -1.0f)
+						side = -1.0f;
 					else
+						side = (ent > mate) ? 1.0f : -1.0f;
+					nx = rx * 0.25f + tx * side * 0.97f;
+					ny = ry * 0.25f + ty * side * 0.97f;
+				}
+				else
+				{
+					nx = rx;
+					ny = ry;
+				}
+				nlen = (float)sqrt (nx * nx + ny * ny);
+				if (nlen > 0.001f) { nx /= nlen; ny /= nlen; }
+
+				frac = (32.0f - dist2d) / 32.0f;
+				if (frac > max_overlap)
+					max_overlap = frac;
+				scale = 0.45f + 0.55f * frac;
+
+				max_v = 170.0f * scale;
+				cur_proj = ent->velocity[0] * nx + ent->velocity[1] * ny;
+				if (cur_proj < max_v)
+				{
+					add_v = 1150.0f * scale * dt;
+					if (cur_proj + add_v > max_v)
+						add_v = max_v - cur_proj;
+					push_x += nx * add_v;
+					push_y += ny * add_v;
+				}
+
+				if (mate->movetype == MOVETYPE_WALK && !mate->deadflag && mate->health > 0)
+				{
+					float omax = 155.0f * scale;
+					float oproj = -(mate->velocity[0] * nx + mate->velocity[1] * ny);
+					if (oproj < omax)
 					{
-						nx = dx / d;
-						ny = dy / d;
+						float oadd = 1050.0f * scale * dt;
+						if (oproj + oadd > omax)
+							oadd = omax - oproj;
+						mate->velocity[0] -= nx * oadd;
+						mate->velocity[1] -= ny * oadd;
+						KPX_SetClientPmoveVelocity (mate->client, mate->velocity);
 					}
-					frac = (32.0f - d) / 32.0f;
-					push[0] += nx * frac * 140.0f;
-					push[1] += ny * frac * 140.0f;
 				}
 			}
 
-			if (push[0] || push[1])
+			if (max_overlap > 0.0f)
 			{
-				float plen = (float)sqrt (push[0] * push[0] + push[1] * push[1]);
-				float dt = (ucmd->msec > 0) ? (ucmd->msec * 0.01f) : 0.1f;
-				if (dt > 1.0f)
-					dt = 1.0f;
-				if (plen > 140.0f)
-				{
-					push[0] *= 140.0f / plen;
-					push[1] *= 140.0f / plen;
-				}
-				ent->velocity[0] += push[0] * dt;
-				ent->velocity[1] += push[1] * dt;
+				float damp = 1.0f - 2.8f * max_overlap * dt;
+				if (damp < 0.75f) damp = 0.75f;
+				ent->velocity[0] *= damp;
+				ent->velocity[1] *= damp;
+			}
+			if (push_x != 0.0f || push_y != 0.0f || max_overlap > 0.0f)
+			{
+				ent->velocity[0] += push_x;
+				ent->velocity[1] += push_y;
+				KPX_SetClientPmoveVelocity (client, ent->velocity);
 			}
 		}
 

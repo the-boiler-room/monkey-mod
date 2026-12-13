@@ -84,6 +84,8 @@
 #define PLAYING				0
 
 #define	GAMEVERSION	"Monkey Mod v2.0"
+#define KPX_FALLBACK_VERSION "0.4.21"
+const char *KPX_GetServerVersion (void);
 
 // protocol bytes that can be directly added to messages
 #define	svc_muzzleflash		1
@@ -821,6 +823,7 @@ extern	cvar_t	*bm_bag_return_near;
 extern	cvar_t	*bm_bag_return_auto;
 extern	cvar_t	*cl_bm_winner;
 extern	cvar_t	*bm_team_softcoll;
+extern	cvar_t	*sv_team_outline;
 
 extern	cvar_t	*showlights;
 

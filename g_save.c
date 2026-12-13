@@ -355,6 +355,7 @@ void InitGame (void)
 	bm_bag_return_auto = gi.cvar ("bm_bag_return_auto", "1", 0);
 	cl_bm_winner = gi.cvar ("cl_bm_winner", "1", 0);
 	bm_team_softcoll = gi.cvar ("bm_team_softcoll", "1", 0);
+	sv_team_outline = gi.cvar ("sv_team_outline", "0", 0);
 
 	showlights =  gi.cvar ("showlights", "0", 0);
 

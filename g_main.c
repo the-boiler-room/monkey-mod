@@ -118,6 +118,7 @@ cvar_t	*bm_bag_return_near;
 cvar_t	*bm_bag_return_auto;
 cvar_t	*cl_bm_winner;
 cvar_t	*bm_team_softcoll;
+cvar_t	*sv_team_outline;
 
 cvar_t	*showlights;
 

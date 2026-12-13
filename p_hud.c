@@ -7,6 +7,98 @@ static const char *gameheader[] =
 	NULL
 };
 
+const char *KPX_GetServerVersion (void)
+{
+	cvar_t *kv = gi.cvar ("kpx_version", "", 0);
+	if (kv && kv->string && kv->string[0])
+		return kv->string;
+	if (kpx_active)
+		return KPX_FALLBACK_VERSION;
+	return NULL;
+}
+
+static void KPX_FormatDollars (int amount, char *out, size_t out_sz)
+{
+	char	raw[32], buf[48];
+	int		len, i, j = 0, rem;
+
+	if (!out || !out_sz)
+		return;
+	if (amount < 0)
+		amount = -amount;
+	Com_sprintf (raw, sizeof(raw), "%i", amount);
+	len = (int)strlen (raw);
+	rem = len % 3;
+	for (i = 0; i < len && j + 2 < (int)sizeof(buf); i++)
+	{
+		if (i > 0 && ((i - rem) % 3 == 0))
+			buf[j++] = ',';
+		buf[j++] = raw[i];
+	}
+	buf[j] = 0;
+	strncpy (out, buf, out_sz - 1);
+	out[out_sz - 1] = 0;
+}
+
+static void KPX_AppendMotdBrandHeader (char *string, int *stringlength, int *yofs)
+{
+	char		entry[512];
+	const char	*kpx_ver = KPX_GetServerVersion ();
+	int			i, j;
+
+	if (kpx_ver)
+	{
+		char kpx_line[64];
+		if (*yofs < 58)
+			*yofs = 58;
+		Com_sprintf (entry, sizeof(entry),
+			"alpha 1.0 xm -48 yv %i picn /pics/mmod/kpx_logo.tga alpha 0.75 ",
+			*yofs - 64 + -60-49);
+		j = (int)strlen (entry);
+		strcpy (string + *stringlength, entry);
+		*stringlength += j;
+
+		Com_sprintf (kpx_line, sizeof(kpx_line), "KPX v%s", kpx_ver);
+		Com_sprintf (entry, sizeof(entry),
+			"xm %i yv %i dmstr 973 \"%s\" ",
+			-5 * (int)strlen (kpx_line), *yofs + -60-49, kpx_line);
+		j = (int)strlen (entry);
+		strcpy (string + *stringlength, entry);
+		*stringlength += j;
+		*yofs += 20;
+
+		for (i = 0; gameheader[i]; i++)
+		{
+			Com_sprintf (entry, sizeof(entry),
+				"xm %i yv %i dmstr %s \"%s\" ",
+				-5 * (int)strlen (gameheader[i]), *yofs + -60-49,
+				(i == 0) ? "863" : "753", gameheader[i]);
+			j = (int)strlen (entry);
+			strcpy (string + *stringlength, entry);
+			*stringlength += j;
+			*yofs += 20;
+		}
+	}
+	else
+	{
+		Com_sprintf (entry, sizeof(entry), "xm 65 yv %i picn /pics/mmod/mascot.tga ", *yofs - 75 + -60-49);
+		j = (int)strlen (entry);
+		strcpy (string + *stringlength, entry);
+		*stringlength += j;
+
+		for (i = 0; gameheader[i]; i++)
+		{
+			Com_sprintf (entry, sizeof(entry),
+				"xm %i yv %i dmstr 863 \"%s\" ",
+				-5 * (int)strlen (gameheader[i]), *yofs + -60-49, gameheader[i]);
+			j = (int)strlen (entry);
+			strcpy (string + *stringlength, entry);
+			*stringlength += j;
+			*yofs += 20;
+		}
+	}
+}
+
 int GetGameModeMessage(char *entry, int yofs)
 {
 	const char *p;
@@ -233,6 +325,8 @@ void KPX_BagmanIntermission (void)
 		if (win_team && cl->pers.team != win_team)
 			continue;
 		if (!win_team && cl->pers.team != 1 && cl->pers.team != 2)
+			continue;
+		if (cl->resp.deposited <= 0 && cl->resp.score <= 0)
 			continue;
 
 		if (cl->resp.deposited > best_dep ||
@@ -612,21 +706,7 @@ void MOTDScoreboardMessage (edict_t *ent)
 	if (yofs < 0 )
 		yofs = 0;
 
-	Com_sprintf (entry, sizeof(entry), "xm 65 yv %i picn /pics/mmod/mascot.tga ", yofs - 75 + -60-49);
-	j = strlen(entry);
-	strcpy (string + stringlength, entry);
-	stringlength += j;
-
-	for (i=0; gameheader[i]; i++)
-	{
-		Com_sprintf (entry, sizeof(entry),
-			"xm %i yv %i dmstr 863 \"%s\" ",
-			-5*strlen(gameheader[i]), yofs + -60-49, gameheader[i] );
-		j = strlen(entry);
-		strcpy (string + stringlength, entry);
-		stringlength += j;
-		yofs += 20;
-	}
+	KPX_AppendMotdBrandHeader (string, &stringlength, &yofs);
 	yofs += 10;
 
 	Com_sprintf (entry, sizeof(entry),
@@ -739,21 +819,7 @@ void RejoinScoreboardMessage (edict_t *ent)
 	stringlength = 0;
 	yofs = 100;
 
-	Com_sprintf (entry, sizeof(entry), "xm 65 yv %i picn /pics/mmod/mascot.tga ", yofs - 75 + -60-49);
-	j = strlen(entry);
-	strcpy (string + stringlength, entry);
-	stringlength += j;
-
-	for (i=0; gameheader[i]; i++)
-	{
-		Com_sprintf (entry, sizeof(entry),
-			"xm %i yv %i dmstr 863 \"%s\" ",
-			-5*strlen(gameheader[i]), yofs + -60-49, gameheader[i] );
-		j = strlen(entry);
-		strcpy (string + stringlength, entry);
-		stringlength += j;
-		yofs += 20;
-	}
+	KPX_AppendMotdBrandHeader (string, &stringlength, &yofs);
 	yofs += 10;
 
 	Com_sprintf (entry, sizeof(entry),
@@ -902,30 +968,34 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 
 			if (is_kpx_client)
 			{
-				yofs += 28;
+				yofs += 44;
 			}
 			else
 			{
 				const char	*rgb;
-				char		headline[128];
+				char		headline[128], diff_str[32], sub[128];
+				int			diff = (level.bm_t1_score >= level.bm_t2_score)
+								? (level.bm_t1_score - level.bm_t2_score)
+								: (level.bm_t2_score - level.bm_t1_score);
 
 				if (level.bm_win_team == 1)
 				{
 					rgb = "933";
-					Com_sprintf (headline, sizeof(headline), "%s WIN! ($%i - $%i)",
-						level.bm_win_team_name, level.bm_t1_score, level.bm_t2_score);
+					KPX_FormatDollars (diff, diff_str, sizeof(diff_str));
+					Com_sprintf (headline, sizeof(headline), "%s win! (+$%s)",
+						level.bm_win_team_name, diff_str);
 				}
 				else if (level.bm_win_team == 2)
 				{
 					rgb = "469";
-					Com_sprintf (headline, sizeof(headline), "%s WIN! ($%i - $%i)",
-						level.bm_win_team_name, level.bm_t2_score, level.bm_t1_score);
+					KPX_FormatDollars (diff, diff_str, sizeof(diff_str));
+					Com_sprintf (headline, sizeof(headline), "%s win! (+$%s)",
+						level.bm_win_team_name, diff_str);
 				}
 				else
 				{
 					rgb = "993";
-					Com_sprintf (headline, sizeof(headline), "TIE GAME ($%i - $%i)",
-						level.bm_t1_score, level.bm_t2_score);
+					Com_sprintf (headline, sizeof(headline), "Tie game!");
 				}
 
 				Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr %s \"%s\" ",
@@ -937,23 +1007,18 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 					stringlength += j;
 					yofs += 20;
 
-					if (level.bm_mvp_name[0])
-					{
-						char sub[128];
+					if (level.bm_mvp_name[0] && Q_stricmp (level.bm_mvp_name, "None") != 0)
 						Com_sprintf (sub, sizeof(sub), "%s's house", level.bm_mvp_name);
-						Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 997 \"%s\" ",
-							-5 * (int)strlen(sub), yofs + -60 - 49, sub);
-						j = strlen(entry);
-						if (stringlength + j + 96 < max_layout)
-						{
-							strcpy (string + stringlength, entry);
-							stringlength += j;
-							yofs += 24;
-						}
-					}
 					else
+						Com_sprintf (sub, sizeof(sub), "No one's home");
+					Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 997 \"%s\" ",
+						-5 * (int)strlen(sub), yofs + -60 - 49, sub);
+					j = strlen(entry);
+					if (stringlength + j + 96 < max_layout)
 					{
-						yofs += 10;
+						strcpy (string + stringlength, entry);
+						stringlength += j;
+						yofs += 24;
 					}
 				}
 			}
