@@ -86,7 +86,9 @@ cvar_t	*dm_modern_entities;
 // KPX General & Bagman gameplay/mapper cvars
 cvar_t	*sv_no_weapon_rng;
 cvar_t	*sv_melee_balance;
+#ifdef KPX_ENABLE_VISUAL_ARMOR
 cvar_t	*sv_visual_armor;
+#endif
 cvar_t	*sv_killer_armor;
 cvar_t	*sv_killer_health;
 cvar_t	*sv_respawn_time;

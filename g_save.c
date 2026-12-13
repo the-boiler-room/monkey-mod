@@ -323,7 +323,9 @@ void InitGame (void)
 	// KPX General & Bagman gameplay/mapper cvars (contract #8)
 	sv_no_weapon_rng = gi.cvar ("sv_no_weapon_rng", "1", 0);
 	sv_melee_balance = gi.cvar ("sv_melee_balance", "1", 0);
+#ifdef KPX_ENABLE_VISUAL_ARMOR
 	sv_visual_armor = gi.cvar ("sv_visual_armor", "1", 0);
+#endif
 	sv_killer_armor = gi.cvar ("sv_killer_armor", "1", 0);
 	sv_killer_health = gi.cvar ("sv_killer_health", "0", 0);
 	sv_respawn_time = gi.cvar ("sv_respawn_time", "1.0", 0);

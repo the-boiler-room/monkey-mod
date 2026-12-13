@@ -791,7 +791,9 @@ extern	cvar_t	*dm_modern_entities;
 // KPX General & Bagman gameplay/mapper cvars
 extern	cvar_t	*sv_no_weapon_rng;
 extern	cvar_t	*sv_melee_balance;
+#ifdef KPX_ENABLE_VISUAL_ARMOR
 extern	cvar_t	*sv_visual_armor;
+#endif
 extern	cvar_t	*sv_killer_armor;
 extern	cvar_t	*sv_killer_health;
 extern	cvar_t	*sv_respawn_time;

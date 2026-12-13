@@ -839,6 +839,7 @@ Vanilla-safe renderfx2 extensions for other clients (contract #8):
   bits 28..30  carried cash tier (bm_cash_particles)
 ===============
 */
+#ifdef KPX_ENABLE_VISUAL_ARMOR
 static int KPX_ArmorZoneCode (gclient_t *cl, int light_idx, int heavy_idx)
 {
 	int	v, base;
@@ -862,16 +863,20 @@ static int KPX_ArmorZoneCode (gclient_t *cl, int light_idx, int heavy_idx)
 		return base + 1;	// wear 1 (66..34)
 	return base + 2;		// wear 2 (33..1)
 }
+#endif
 
 static void KPX_SetPlayerRenderBits (edict_t *ent)
 {
+#ifdef KPX_ENABLE_VISUAL_ARMOR
 	static int	idx[6] = { -1, -1, -1, -1, -1, -1 };
+#endif
 	gclient_t	*cl = ent->client;
 	unsigned int bits = 0;
 
 	if (!cl || ent->health <= 0)
 		return;
 
+#ifdef KPX_ENABLE_VISUAL_ARMOR
 	if (sv_visual_armor && sv_visual_armor->value)
 	{
 		if (idx[0] < 0)
@@ -889,6 +894,7 @@ static void KPX_SetPlayerRenderBits (edict_t *ent)
 		bits |= (unsigned int)KPX_ArmorZoneCode (cl, idx[2], idx[3]) << RF2_ARMOR_BODY_SHIFT;
 		bits |= (unsigned int)KPX_ArmorZoneCode (cl, idx[4], idx[5]) << RF2_ARMOR_LEGS_SHIFT;
 	}
+#endif
 
 	if (deathmatch_value && teamplay->value)
 	{
