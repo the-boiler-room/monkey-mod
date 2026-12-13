@@ -806,19 +806,30 @@ void MegaHealth_think (edict_t *self)
 
 qboolean Pickup_Pistol_Mods (edict_t *ent, edict_t *other)
 {
+	qboolean	persist_mod;
+
+	persist_mod = (deathmatch_value && sv_persist_pistol_mods && sv_persist_pistol_mods->value &&
+		((int)(dmflags->value) & DF_WEAPONS_STAY) &&
+		!(ent->spawnflags & (DROPPED_ITEM | DROPPED_PLAYER_ITEM))) ? true : false;
 
 	if (ent->count == 1)
 	{
+		if (persist_mod && (other->client->pers.pistol_mods & WEAPON_MOD_ROF))
+			return false;
 		other->client->pers.pistol_mods |= WEAPON_MOD_ROF;
 		//gi.dprintf ("Pistol Mod: Faster ROF\n");
 	}
 	else if (ent->count == 2)
 	{
+		if (persist_mod && (other->client->pers.pistol_mods & WEAPON_MOD_RELOAD))
+			return false;
 		other->client->pers.pistol_mods |= WEAPON_MOD_RELOAD;
 		//gi.dprintf ("Pistol Mod: Faster Reload\n");
 	}
 	else if (ent->count == 3)
 	{
+		if (persist_mod && (other->client->pers.pistol_mods & WEAPON_MOD_DAMAGE))
+			return false;
 		other->client->pers.pistol_mods |= WEAPON_MOD_DAMAGE;
 		//gi.dprintf ("Pistol Mod: Damage x 2\n");
 
@@ -860,7 +871,13 @@ qboolean Pickup_Pistol_Mods (edict_t *ent, edict_t *other)
 	// ent->item->pickup_sound = "items/pistolmod1.wav";
 
 	if (!(ent->spawnflags & DROPPED_ITEM) && (deathmatch_value))
+	{
+		// KPX sv_persist_pistol_mods: pistol upgrades stay on the floor when DF_WEAPONS_STAY is on (NOT HMG cooling mod)
+		if (persist_mod && ent->count <= 3)
+			ent->flags |= FL_RESPAWN;
+		else
 			SetRespawn (ent, 30);
+	}
 
 	return true;
 }

@@ -577,110 +577,184 @@ void SpectatorScoreboardMessage (edict_t *ent)
 void VoteMapScoreboardMessage (edict_t *ent)
 {
 	char	entry[1024];
-	char	temp[32];
 	char	string[KPX_MAX_LAYOUT];
-	int		max_layout = kpx_active ? (KPX_MAX_LAYOUT - 256) : 1024;
+	int		max_layout = kpx_active ? (KPX_MAX_LAYOUT - 256) : 1020;
 	int		stringlength;
-	int		i, j;
+	int		i, j, w;
 	int		yofs;
 	int		count[9];
+	int		screenw;
 	edict_t *player;
-	const char	*selectheader[] =
+	static const char *weap_short[8] =
 		{
-			"Please vote your choice for the next map.",
-			"Hit the corresponding number (weapon key)",
-			"or use [ and ] to place your vote.",
-			NULL
-		};
-	const char	*basechoice[] =
-		{
-			"1 (Pipe)     ",
-			"2 (Pistol)   ",
-			"3 (Shotgun)  ",
-			"4 (Tommygun) ",
-			"5 (HMG)      ",
-			"6 (GL)       ",
-			"7 (Bazooka)  ",
-			"8 (FlameThr) ",
-			NULL
+			"Pipe ",
+			"Pist ",
+			"Shot ",
+			"Tommy",
+			"HMG  ",
+			"GL   ",
+			"Baz  ",
+			"Flame"
 		};
 
 	string[0] = 0;
 	stringlength = 0;
-	yofs = 0;
+	screenw = ent->client->pers.screenwidth ? ent->client->pers.screenwidth : 1280;
+	yofs = -60-49;
+	if (screenw >= 1152)
+		yofs -= 40;
 
-	for (i=0; selectheader[i]; i++)
-	{
-		Com_sprintf (entry, sizeof(entry),"xm %i yv %i dmstr 863 \"%s\" ",
-			-5*41, yofs + -60-49, selectheader[i] );
-		j = strlen(entry);
-		strcpy (string + stringlength, entry);
-		stringlength += j;
-		yofs += 20;
-	}
-	yofs += 10;
+	Com_sprintf (entry, sizeof(entry),
+		"xm -195 yv %i dmstr 863 \"Vote for next map (keys 1-8 or [ and ])\" ",
+		yofs);
+	j = (int)strlen(entry);
+	strcpy (string + stringlength, entry);
+	stringlength += j;
 
 	memset (&count, 0, sizeof(count));
 	for_each_player(player,i)
 	{
 		count[player->client->mapvote]++;
 	}
-	if (ent->client->mapvote == 0)
-		Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 999 \"-->      %d players have not voted\" ",
-				-5*40, yofs + -60-49, count[0]);
+
+	// MonkeyMod 2.0 4x2 map thumbnail grid on screens >= 1152px wide
+	if (screenw >= 1152)
+	{
+		yofs += 35;
+
+		w = (screenw - 200) / 4;
+		if (w > 270)
+			w = 270;
+
+		for (i=0; i < 8; i++)
+		{
+			int n = (i & 1 ? 5 : 1) + i / 2;
+			int rowy = yofs + (i & 1 ? 185 : 0);
+			const char *picname;
+
+			if (n > num_vote_set)
+				continue;
+			if (!(i & 1))
+			{
+				Com_sprintf (entry, sizeof(entry), "xm %i ", ((i / 2) - 2) * w + (w - 192) / 2);
+				j = (int)strlen(entry);
+				if (stringlength + j < max_layout)
+				{
+					strcpy (string + stringlength, entry);
+					stringlength += j;
+				}
+			}
+
+			picname = level.vote_nopic[n] ? level.vote_nopic_name : maplist[vote_set[n]];
+			if (level.vote_winner && n != level.vote_winner)
+			{
+				const char *col = (ent->client->mapvote == n ? "770" : "777");
+				if (count[n])
+					Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%d. %s\" yv %i dmstr %s \"%d %s\" ",
+						rowy, col, n, maplist[vote_set[n]],
+						rowy + 19, col, count[n], count[n] == 1 ? "vote" : "votes");
+				else
+					Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%d. %s\" ",
+						rowy, col, n, maplist[vote_set[n]]);
+			}
+			else
+			{
+				const char *col = (ent->client->mapvote == n ? "990" : "999");
+				if (count[n] && picname[0])
+					Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%d. %s\" yv %i dmstr %s \"%d %s\" yv %i picn %s ",
+						rowy, col, n, maplist[vote_set[n]],
+						rowy + 19, col, count[n], count[n] == 1 ? "vote" : "votes",
+						rowy + 39, picname);
+				else if (count[n])
+					Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%d. %s\" yv %i dmstr %s \"%d %s\" ",
+						rowy, col, n, maplist[vote_set[n]],
+						rowy + 19, col, count[n], count[n] == 1 ? "vote" : "votes");
+				else if (picname[0])
+					Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%d. %s\" yv %i picn %s ",
+						rowy, col, n, maplist[vote_set[n]],
+						rowy + 39, picname);
+				else
+					Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%d. %s\" ",
+						rowy, col, n, maplist[vote_set[n]]);
+			}
+			j = (int)strlen(entry);
+			if (stringlength + j < max_layout)
+			{
+				strcpy (string + stringlength, entry);
+				stringlength += j;
+			}
+		}
+
+		if (count[0])
+		{
+			if (ent->client->mapvote)
+				Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 777 \"%d players have not voted\" ",
+					-5*24, yofs + 370, count[0]);
+			else
+				Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 990 \"You have not voted\" ",
+					-5*18, yofs + 370);
+			j = (int)strlen(entry);
+			if (stringlength + j < max_layout)
+			{
+				strcpy (string + stringlength, entry);
+				stringlength += j;
+			}
+		}
+	}
 	else
-		Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 777 \"         %d players have not voted\" ",
-				-5*40, yofs + -60-49, count[0]);
-	j = strlen(entry);
-	if (stringlength + j < max_layout)
 	{
-		strcpy (string + stringlength, entry);
-		stringlength += j;
-	}
-	yofs += 30;
-
-	for (i=1; i <= num_vote_set; i++)
-	{
-		if (count[i] == 1)
-			strcpy (temp, "1 Vote  -");
+		yofs += 25;
+		/* Compact list + selected thumbnail for narrow (<1152px) displays */
+		if (ent->client->mapvote == 0)
+			Com_sprintf (entry, sizeof(entry), "xm -260 yv %i dmstr %s \"--> %d not voted\" ",
+				yofs, level.vote_winner ? "770" : "990", count[0]);
 		else
-			Com_sprintf (temp, sizeof(temp), "%d Votes -",count[i]);
-		if (ent->client->mapvote == i)
-			Com_sprintf (entry, sizeof(entry), "yv %i dmstr 999 \"--> %s %s %s\" ",
-					yofs + -60-49, basechoice[i-1],temp,maplist[vote_set[i]]);
-		else
-			Com_sprintf (entry, sizeof(entry), "yv %i dmstr 777 \"    %s %s %s\" ",
-					yofs + -60-49, basechoice[i-1],temp,maplist[vote_set[i]]);
-		j = strlen(entry);
+			Com_sprintf (entry, sizeof(entry), "xm -260 yv %i dmstr 777 \"    %d not voted\" ",
+				yofs, count[0]);
+		j = (int)strlen(entry);
 		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
 		}
-		yofs += 20;
-	}
+		yofs += 24;
 
-	//if client has voted for a map, print this maps levelshot
-	if (ent->client->mapvote > 0)
-	{
-		yofs += 15;
-		//print the pcx levelshot on screen
-		//name of pcx must be same as bsp -- pcx files must be in pics dir
-		Com_sprintf (entry, sizeof(entry),
-			"xm %i yv %i picn %s ",
-			-5*20, yofs + -60-49, maplist[vote_set[ent->client->mapvote]]);
-		j = strlen(entry);
-		if (stringlength + j < max_layout)
+		for (i=1; i <= num_vote_set; i++)
 		{
-			strcpy (string + stringlength, entry);
-			stringlength += j;
+			if (ent->client->mapvote == i)
+				Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"--> %d (%s) %2d - %s\" ",
+					yofs, level.vote_winner && i != level.vote_winner ? "770" : "990", i, weap_short[i-1], count[i], maplist[vote_set[i]]);
+			else
+				Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"    %d (%s) %2d - %s\" ",
+					yofs, level.vote_winner && i != level.vote_winner ? "777" : "999", i, weap_short[i-1], count[i], maplist[vote_set[i]]);
+			j = (int)strlen(entry);
+			if (stringlength + j < max_layout)
+			{
+				strcpy (string + stringlength, entry);
+				stringlength += j;
+			}
+			yofs += 19;
 		}
-		//tical
+
+		//if client has voted for a map, print this maps levelshot
+		if (ent->client->mapvote > 0 && !level.vote_nopic[ent->client->mapvote])
+		{
+			yofs += 10;
+			Com_sprintf (entry, sizeof(entry),
+				"xm %i yv %i picn %s ",
+				-5*20, yofs, maplist[vote_set[ent->client->mapvote]]);
+			j = (int)strlen(entry);
+			if (stringlength + j < max_layout)
+			{
+				strcpy (string + stringlength, entry);
+				stringlength += j;
+			}
+		}
 	}
 
 	{
-		static const char *votenote = "xm -230 yb -40 dmstr 552 \"[Hit your scoreboard key (f1) for the scoreboard]\" ";
-		j = strlen(votenote);
+		static const char *votenote = "xm -215 yb -40 dmstr 552 \"[Hit F1 (score) for scoreboard]\" ";
+		j = (int)strlen(votenote);
 		if (stringlength + j < max_layout)
 		{
 			strcpy (string + stringlength, votenote);

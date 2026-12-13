@@ -300,7 +300,7 @@ void SelectNextItem (edict_t *ent, int itflags)
 
 	if (ent->client->showscores == SCORE_MAP_VOTE)
 	{
-		if (level.framenum >= (ent->client->resp.scoreboard_frame + 2))
+		if (!level.vote_winner && level.framenum >= (ent->client->resp.scoreboard_frame + 2))
 		{
 			ent->client->mapvote++;
 			if (ent->client->mapvote == num_vote_set+1)
@@ -329,7 +329,7 @@ void SelectPrevItem (edict_t *ent, int itflags)
 
 	if (ent->client->showscores == SCORE_MAP_VOTE)
 	{
-		if (level.framenum >= (ent->client->resp.scoreboard_frame + 2))
+		if (!level.vote_winner && level.framenum >= (ent->client->resp.scoreboard_frame + 2))
 		{
 			ent->client->mapvote--;
 			if (ent->client->mapvote < 1)
@@ -669,7 +669,7 @@ void Cmd_Use_f (edict_t *ent)
 
     if (ent->client->showscores == SCORE_MAP_VOTE)  // next map vote menu
 	{
-		if (s && level.framenum >= (ent->client->resp.scoreboard_frame + 2))
+		if (!level.vote_winner && s && level.framenum >= (ent->client->resp.scoreboard_frame + 2))
 		{
 			int vote=0;
 			if (!strcmp(s, "pipe"))

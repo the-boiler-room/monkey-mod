@@ -467,6 +467,16 @@ void CheckEndVoteTime () // check the timelimit for voting next level/start next
 	edict_t *player;
 	char	command[64];
 
+	if (level.vote_winner)
+	{
+		if (level.framenum > (level.startframe + 310))
+		{
+			Com_sprintf (command, sizeof(command), "gamemap \"%s\"\n", maplist[vote_set[level.vote_winner]]);
+			gi.AddCommandString (command);
+		}
+		return;
+	}
+
 	memset (&votes, 0, sizeof(votes));
 	for_each_player(player, i)
 	{
@@ -494,16 +504,16 @@ void CheckEndVoteTime () // check the timelimit for voting next level/start next
 		}
 	}
 
-	if (level.framenum > (level.startframe + 300))
+	if (level.framenum >= (level.startframe + 300))
 	{
-		int		wining_map = 1;
-		for (i = 1; i < 9 ; i++)
+		level.vote_winner = 1;
+		for (i = 2; i <= num_vote_set; i++)
 		{
-			if (votes[i] > votes[wining_map])
-				wining_map = i;
+			if (votes[i] > votes[level.vote_winner])
+				level.vote_winner = i;
 		}
-		Com_sprintf (command, sizeof(command), "gamemap \"%s\"\n", maplist[vote_set[wining_map]]);
-		gi.AddCommandString (command);
+		for_each_player(player, i)
+			player->client->resp.scoreboard_frame = 0;
 	}
 }
 

@@ -1381,15 +1381,39 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	{
 		// prepare map vote options now to make the map pics downloadable (with kpded2)
 		SetupMapVote();
-		if (kpded2)
 		{
 			int i;
+			qboolean need_nopic = false;
+			if (file_exist("pics/mmod/nopic.pcx"))
+				strcpy(level.vote_nopic_name, "mmod/nopic");
+			else if (file_exist("pics/mm/nopic.pcx"))
+				strcpy(level.vote_nopic_name, "mm/nopic");
+			else if (file_exist("pics/nopic.pcx"))
+				strcpy(level.vote_nopic_name, "nopic");
+			else
+				level.vote_nopic_name[0] = 0;
+
 			for (i=1; i<=num_vote_set; i++)
 			{
 				char buf[MAX_QPATH];
 				Com_sprintf(buf, sizeof(buf), "pics/%s.pcx", maplist[vote_set[i]]);
 				if (file_exist(buf)) // not all maps have a pic so check it exists
-					dlindex(buf);
+				{
+					level.vote_nopic[i] = false;
+					if (kpded2)
+						dlindex(buf);
+				}
+				else
+				{
+					level.vote_nopic[i] = true;
+					need_nopic = true;
+				}
+			}
+			if (need_nopic && kpded2 && level.vote_nopic_name[0])
+			{
+				char nbuf[MAX_QPATH];
+				Com_sprintf(nbuf, sizeof(nbuf), "pics/%s.pcx", level.vote_nopic_name);
+				dlindex(nbuf);
 			}
 		}
 	}

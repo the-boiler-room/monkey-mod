@@ -477,8 +477,8 @@ void plat_blocked (edict_t *self, edict_t *other)
 		return;
 	}
 
-	// Ridah, small objects shouldn't hurt
-	if (self->dmg > 0 && VectorDistance( self->absmin, self->absmax) > 200)
+	// Ridah, small objects shouldn't hurt (use brush bounds, not inflated rotation absmin/absmax cube)
+	if (self->dmg > 0 && VectorDistance( self->mins, self->maxs) > 200)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, self->dmg, 1, 0, MOD_CRUSH);
 
 	if (self->moveinfo.state == STATE_UP)
@@ -2594,8 +2594,8 @@ void train_blocked (edict_t *self, edict_t *other)
 		return;
 	self->touch_debounce_time = level.time + 0.5;
 
-	// Ridah, small objects shouldn't hurt
-	if (self->dmg > 0 && VectorDistance( self->absmin, self->absmax) > 200)
+	// Ridah, small objects shouldn't hurt (use brush bounds, not inflated rotation absmin/absmax cube)
+	if (self->dmg > 0 && VectorDistance( self->mins, self->maxs) > 200)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, self->dmg, 1, 0, MOD_CRUSH);
 }
 
@@ -3063,8 +3063,8 @@ void train_blocked_rotating (edict_t *self, edict_t *other)
 		return;
 	self->touch_debounce_time = level.time + 0.5;
 
-	// Ridah, small objects shouldn't hurt
-	if (self->dmg > 0 && VectorDistance( self->absmin, self->absmax) > 200)
+	// Ridah, small objects shouldn't hurt (use brush bounds, not inflated rotation absmin/absmax cube)
+	if (self->dmg > 0 && VectorDistance( self->mins, self->maxs) > 200)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, self->dmg, 1, 0, MOD_CRUSH);
 }
 
@@ -3196,8 +3196,9 @@ again:
 			// Set speed from saved first node
 			self->moveinfo.speed = self->moveinfo.accel = self->moveinfo.decel = self->speed;
 
-			frames = floor((remain / self->moveinfo.speed) / FRAMETIME);	
-			if (frames) frames++;
+			frames = (self->moveinfo.speed > 0.0f) ? (int)floor((remain / self->moveinfo.speed) / FRAMETIME) : 0;	
+			if (frames < 0) frames = 0;
+			frames++;
 
 			if (self->rotate[0]) self->avelocity[0] = (self->rotate[0] / frames)*10;	
 				else self->avelocity[0] = 0;
@@ -3211,8 +3212,9 @@ again:
 			// Set speed from duration saved from current node	
 			self->moveinfo.speed = self->moveinfo.accel = self->moveinfo.decel = (remain / (self->duration));
 
-			frames = floor((remain / self->moveinfo.speed) / FRAMETIME);	
-			if (frames) frames++;
+			frames = (self->moveinfo.speed > 0.0f) ? (int)floor((remain / self->moveinfo.speed) / FRAMETIME) : 0;	
+			if (frames < 0) frames = 0;
+			frames++;
 
 			if (self->rotate[0]) self->avelocity[0] = (self->rotate[0] / frames)*10;	
 				else self->avelocity[0] = 0;
@@ -3255,8 +3257,9 @@ again:
 			// Set speed from saved current node
 			self->moveinfo.speed = self->moveinfo.accel = self->moveinfo.decel = self->speed;		
 			
-			frames = floor((remain / self->moveinfo.speed) / FRAMETIME);	
-			if (frames) frames++;
+			frames = (self->moveinfo.speed > 0.0f) ? (int)floor((remain / self->moveinfo.speed) / FRAMETIME) : 0;	
+			if (frames < 0) frames = 0;
+			frames++;
 			
 			if (self->rotate[0]) self->avelocity[0] = (self->rotate[0] / frames)*10;	
 				else self->avelocity[0] = 0;
@@ -3270,8 +3273,9 @@ again:
 			// Set speed from duration saved from current node	
 			self->moveinfo.speed = self->moveinfo.accel = self->moveinfo.decel = ((remain / self->duration));		
 			
-			frames = floor((remain / self->moveinfo.speed) / FRAMETIME);	
-			if (frames) frames++;
+			frames = (self->moveinfo.speed > 0.0f) ? (int)floor((remain / self->moveinfo.speed) / FRAMETIME) : 0;	
+			if (frames < 0) frames = 0;
+			frames++;
 			
 			if (self->rotate[0]) self->avelocity[0] = (self->rotate[0] / frames)*10;	
 				else self->avelocity[0] = 0;

@@ -739,24 +739,8 @@ extern void AutoLoadWeapon( gclient_t *client, gitem_t *weapon, gitem_t *ammo );
 void InitClientPersistant (gclient_t *client)
 {
 	gitem_t		*item, *ammo;
-	int			saved_pistol_mods = 0;
-
-	// KPX sv_persist_pistol_mods: keep pistol upgrades (ROF/RELOAD/DAMAGE, NOT HMG cooling)
-	// across deathmatch respawns when DF_WEAPONS_STAY is active
-	if (deathmatch_value && sv_persist_pistol_mods && sv_persist_pistol_mods->value &&
-		((int)dmflags->value & DF_WEAPONS_STAY) && client->pers.connected &&
-		client->resp.enterframe != level.framenum)
-	{
-		saved_pistol_mods = client->pers.pistol_mods & (WEAPON_MOD_ROF | WEAPON_MOD_RELOAD | WEAPON_MOD_DAMAGE);
-	}
 
 	memset(&client->pers, 0, offsetof(client_persistant_t, team));
-
-	if (saved_pistol_mods)
-	{
-		client->pers.pistol_mods = saved_pistol_mods;
-		client->pers.hmg_shots = 0;
-	}
 
 	// JOSEPH 5-FEB-99-B
 	item = FindItem("Pipe");
@@ -2134,6 +2118,32 @@ skipskin:
 	s = Info_ValueForKey (userinfo, "hand");
 	if (s[0]) ent->client->pers.hand = atoi(s);
 
+	// screen width (for 4x2 end-of-game map vote thumbnail grid)
+	s = Info_ValueForKey (userinfo, "gl_mode");
+	if (s[0])
+	{
+		char *s2 = strchr (s, '(');
+		if (s2)
+			ent->client->pers.screenwidth = atoi (s2 + 1);
+		else
+		{
+			switch (atoi (s))
+			{
+			case 0: ent->client->pers.screenwidth = 640; break;
+			case 1: ent->client->pers.screenwidth = 800; break;
+			case 2: ent->client->pers.screenwidth = 960; break;
+			case 3: ent->client->pers.screenwidth = 1024; break;
+			case 4: ent->client->pers.screenwidth = 1152; break;
+			default: ent->client->pers.screenwidth = 1280; break;
+			}
+		}
+	}
+	else
+	{
+		// KPX and clients that do not report gl_mode in userinfo: default to 1280 for the 4x2 thumbnail grid
+		ent->client->pers.screenwidth = 1280;
+	}
+
 	// KPX cl_pistol_no_autoswitch per-client userinfo preference
 	s = Info_ValueForKey (userinfo, "pnas");
 	ent->client->kpx_pnas = (s[0] && atoi(s) != 0) ? true : false;
@@ -2855,6 +2865,12 @@ chasing:
 				if (!pre_ground)
 				{
 					float impact = (pre_vz < client->kpx_fall_min_vz) ? pre_vz : client->kpx_fall_min_vz;
+					if (pm.groundentity->velocity[2] < 0.0f)
+					{
+						impact -= pm.groundentity->velocity[2];
+						if (impact > 0.0f)
+							impact = 0.0f;
+					}
 					if (impact < client->kpx_fall_impact_vz)
 						client->kpx_fall_impact_vz = impact;
 				}

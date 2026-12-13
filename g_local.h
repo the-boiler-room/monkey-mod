@@ -461,6 +461,11 @@ typedef struct
 	int			bm_mvp_team;
 	char		bm_mvp_name[64];
 	char		bm_win_team_name[64];
+
+	// MonkeyMod 2.0 end-of-game map vote thumbnail grid state
+	qboolean	vote_nopic[9];
+	int			vote_winner;
+	char		vote_nopic_name[32];
 } level_locals_t;
 
 
@@ -1346,6 +1351,7 @@ typedef struct
 	int			noantilag;
 
 	int			anonwarn;
+	int			screenwidth;
 } client_persistant_t;
 
 // client data that stays across deathmatch respawns

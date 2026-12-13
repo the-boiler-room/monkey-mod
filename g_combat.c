@@ -237,7 +237,6 @@ void KPX_EmitArmorHit (edict_t *targ, vec3_t point, vec3_t normal, int absorbed)
 {
 	vec3_t	pos;
 	int		cnt;
-	int		rval;
 
 	VectorCopy (point, pos);
 	if (targ && targ->client && targ->client->saved.time)
@@ -260,17 +259,6 @@ void KPX_EmitArmorHit (edict_t *targ, vec3_t point, vec3_t normal, int absorbed)
 	gi.WriteDir (normal);
 	gi.WriteByte (SPLASH_ARMOR);
 	gi.multicast (pos, MULTICAST_PVS);
-
-	if (targ)
-	{
-		rval = rand () % 3;
-		if (rval == 0)
-			gi.sound (targ, CHAN_BULLET, gi.soundindex ("weapons/bullethit_armor1.wav"), 1, ATTN_NORM, 0);
-		else if (rval == 1)
-			gi.sound (targ, CHAN_BULLET, gi.soundindex ("weapons/bullethit_armor2.wav"), 1, ATTN_NORM, 0);
-		else
-			gi.sound (targ, CHAN_BULLET, gi.soundindex ("weapons/bullethit_armor3.wav"), 1, ATTN_NORM, 0);
-	}
 }
 
 
@@ -1669,6 +1657,15 @@ void T_DamageMDX (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t d
 					}
 
 					KPX_EmitArmorHit (targ, point, normal, armor_absorbed);
+					{
+						int rval = rand () % 3;
+						if (rval == 0)
+							gi.sound (targ, CHAN_VOICE, gi.soundindex ("weapons/bullethit_armor1.wav"), 1, ATTN_NORM, 0);
+						else if (rval == 1)
+							gi.sound (targ, CHAN_VOICE, gi.soundindex ("weapons/bullethit_armor2.wav"), 1, ATTN_NORM, 0);
+						else
+							gi.sound (targ, CHAN_VOICE, gi.soundindex ("weapons/bullethit_armor3.wav"), 1, ATTN_NORM, 0);
+					}
 
 				}
 				else
