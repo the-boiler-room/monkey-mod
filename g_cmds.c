@@ -2309,6 +2309,63 @@ void Cmd_ChangeMap_f (edict_t *ent)
 	gi.AddCommandString (command);
 }
 
+void Cmd_VoteMap_f (edict_t *ent)
+{
+	char	mapbuf[64];
+	char	command[256];
+	char	*s;
+
+	if (gi.argc() < 2)
+	{
+		cprintf(ent, PRINT_HIGH, "Usage: votemap <mapname>\n");
+		return;
+	}
+
+	strncpy (mapbuf, gi.argv(1), sizeof(mapbuf) - 1);
+	mapbuf[sizeof(mapbuf) - 1] = 0;
+	s = mapbuf;
+	kp_strlwr(s);
+	if (!ValidMap (s))
+	{
+		cprintf(ent, PRINT_HIGH, "%s is not a valid map\n", s);
+		return;
+	}
+
+	if (level.voteset == NO_VOTES)
+	{
+		edict_t	*dude;
+		int		count = 0;
+		int		i;
+
+		for_each_player(dude, i)
+		{
+			dude->client->resp.vote = 0;
+			count++;
+		}
+		if (count > 1)
+		{
+			strncpy(votemap, s, sizeof(votemap) - 1);
+			votemap[sizeof(votemap) - 1] = 0;
+			gi.bprintf(PRINT_CHAT, "%s has requested a map change to %s. Please vote YES or NO\n", ent->client->pers.netname, votemap);
+			ent->client->resp.vote = CALLED_VOTE;
+			level.voteframe = level.framenum;
+			level.voteset = VOTE_ON_MAP;
+			return;
+		}
+	}
+	else
+	{
+		cprintf(ent, PRINT_HIGH, "A vote is already in progress\n");
+		return;
+	}
+
+	if (teamplay->latched_string || dm_realmode->latched_string)
+		Com_sprintf (command, sizeof(command), "map \"%s\"\n", s);
+	else
+		Com_sprintf (command, sizeof(command), "gamemap \"%s\"\n", s);
+	gi.AddCommandString (command);
+}
+
 void Cmd_MatchSetup_f (edict_t *ent)
 {
 	if (ent->client->pers.admin > NOT_ADMIN)
@@ -3395,6 +3452,8 @@ void ClientCommand (edict_t *ent)
 
 	else if (Q_stricmp (cmd, "changemap") == 0)
 		Cmd_ChangeMap_f (ent);
+	else if (Q_stricmp (cmd, "votemap") == 0)
+		Cmd_VoteMap_f (ent);
 	else if (Q_stricmp (cmd, "maplist") == 0)
 		Cmd_MapList_f (ent);
 	else if (Q_stricmp (cmd, "commands") == 0)
