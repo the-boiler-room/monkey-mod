@@ -302,6 +302,15 @@ void safebag_touch( edict_t *self, edict_t *other, cplane_t *plane, csurface_t *
 			// let everyone know how much was deposited
 			amount = team_cash[self->style] - precash;
 			gi.bprintf( PRINT_MEDIUM, "%s deposited $%i\n", other->client->pers.netname, amount );
+			{
+				char	kpx_tot[32];
+				int		tot = team_cash[self->style];
+				if (tot >= 1000)
+					Com_sprintf (kpx_tot, sizeof(kpx_tot), "%i,%03i", tot / 1000, tot % 1000);
+				else
+					Com_sprintf (kpx_tot, sizeof(kpx_tot), "%i", tot);
+				gi.centerprintf (other, "You deposited $%i\n%s: $%s\n", amount, team_names[self->style], kpx_tot);
+			}
 			other->client->fakeThief = 0;
 
 			last_safe_deposit[self->style] = level.time;

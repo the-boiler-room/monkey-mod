@@ -842,9 +842,21 @@ void KPX_SyncClientState (edict_t *ent)
 			int rem_ms = (int)((e->kpx_respawn_end - level.time) * 1000.0f);
 			if (rem_ms > 50)
 			{
-				KPX_SendPatchCmd (ent, va("itm %i %.1f %.1f %.1f %i %i\n",
-					i, e->s.origin[0], e->s.origin[1], e->s.origin[2],
-					rem_ms, e->kpx_respawn_cat));
+				extern void KPX_ItemIconBasename (edict_t *ent, char *out, size_t out_sz);
+				char icon[32];
+				KPX_ItemIconBasename (e, icon, sizeof(icon));
+				if (icon[0])
+				{
+					KPX_SendPatchCmd (ent, va("itm %i %.1f %.1f %.1f %i %i %s\n",
+						i, e->s.origin[0], e->s.origin[1], e->s.origin[2],
+						rem_ms, e->kpx_respawn_cat, icon));
+				}
+				else
+				{
+					KPX_SendPatchCmd (ent, va("itm %i %.1f %.1f %.1f %i %i\n",
+						i, e->s.origin[0], e->s.origin[1], e->s.origin[2],
+						rem_ms, e->kpx_respawn_cat));
+				}
 			}
 		}
 

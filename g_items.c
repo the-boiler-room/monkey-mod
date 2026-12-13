@@ -218,6 +218,51 @@ void DoRespawn (edict_t *ent)
 	ent->s.event = EV_ITEM_RESPAWN;
 }
 
+void KPX_ItemIconBasename (edict_t *ent, char *out, size_t out_sz)
+{
+	const char	*src = NULL;
+	size_t		n = 0;
+
+	if (!out || out_sz == 0)
+		return;
+	out[0] = 0;
+	if (!ent)
+		return;
+
+	if (ent->classname)
+	{
+		if (!Q_stricmp (ent->classname, "item_pistol_mods_rof"))
+			src = "h_pistol_rof";
+		else if (!Q_stricmp (ent->classname, "item_pistol_mods_reload"))
+			src = "h_pistol_rl";
+		else if (!Q_stricmp (ent->classname, "item_pistol_mods_damage"))
+			src = "h_pistol_mag";
+		else if (!Q_stricmp (ent->classname, "item_hmg_cooling"))
+			src = "h_heavymachinegun_cooling";
+	}
+	if (!src && ent->item && ent->item->icon && ent->item->icon[0])
+		src = ent->item->icon;
+	if (!src)
+		return;
+
+	while (*src == '/' || *src == '\\')
+		src++;
+	if (!_strnicmp (src, "pics/", 5) || !_strnicmp (src, "pics\\", 5))
+		src += 5;
+	while (*src && *src != ' ' && *src != '\t' && *src != '\r' && *src != '\n' && n + 1 < out_sz)
+	{
+		char c = *src++;
+		if (c >= 'A' && c <= 'Z')
+			c = (char)(c - 'A' + 'a');
+		if (c == '\\')
+			c = '/';
+		out[n++] = c;
+	}
+	out[n] = 0;
+	if (n > 4 && (!Q_stricmp (out + n - 4, ".tga") || !Q_stricmp (out + n - 4, ".pcx")))
+		out[n - 4] = 0;
+}
+
 void SetRespawn (edict_t *ent, float delay)
 {
 	delay = KPX_ItemRespawnDelay (ent, delay);
@@ -226,9 +271,20 @@ void SetRespawn (edict_t *ent, float delay)
 	ent->kpx_respawn_end = level.time + delay;
 	if (sv_item_timers && sv_item_timers->value)
 	{
-		KPX_SendPatchCmd (NULL, va("itm %i %.1f %.1f %.1f %i %i\n",
-			(int)(ent - g_edicts), ent->s.origin[0], ent->s.origin[1], ent->s.origin[2],
-			(int)(delay * 1000.0f), ent->kpx_respawn_cat));
+		char icon[32];
+		KPX_ItemIconBasename (ent, icon, sizeof(icon));
+		if (icon[0])
+		{
+			KPX_SendPatchCmd (NULL, va("itm %i %.1f %.1f %.1f %i %i %s\n",
+				(int)(ent - g_edicts), ent->s.origin[0], ent->s.origin[1], ent->s.origin[2],
+				(int)(delay * 1000.0f), ent->kpx_respawn_cat, icon));
+		}
+		else
+		{
+			KPX_SendPatchCmd (NULL, va("itm %i %.1f %.1f %.1f %i %i\n",
+				(int)(ent - g_edicts), ent->s.origin[0], ent->s.origin[1], ent->s.origin[2],
+				(int)(delay * 1000.0f), ent->kpx_respawn_cat));
+		}
 	}
 
 	ent->flags |= FL_RESPAWN;
@@ -1255,7 +1311,6 @@ static void KPX_ReturnStolenBag (edict_t *bag, edict_t *safe)
 	{
 		team_cash[safe->style] += amount;
 		UpdateScore ();
-		gi.bprintf (PRINT_MEDIUM, "$%i was returned to %s's safe\n", amount, team_names[safe->style]);
 		gi.positioned_sound (safe->s.origin, safe, CHAN_ITEM, gi.soundindex ("world/doors/dr1_end.wav"), 1, 1, 0);
 	}
 	G_FreeEdict (bag);
