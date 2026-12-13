@@ -49,8 +49,10 @@ static void KPX_AppendMotdBrandHeader (char *string, int *stringlength, int *yof
 	if (kpx_ver)
 	{
 		char kpx_line[64];
-		if (*yofs < 58)
-			*yofs = 58;
+		const char *kpx_by = "by Joyeuse";
+		const char *kpx_dl = "Download KPX at https://theboilerroom.party/kpx";
+		if (*yofs < 50)
+			*yofs = 50;
 		Com_sprintf (entry, sizeof(entry),
 			"alpha 1.0 xm -48 yv %i picn /pics/mmod/kpx_logo.tga alpha 0.75 ",
 			*yofs - 64 + -60-49);
@@ -65,7 +67,23 @@ static void KPX_AppendMotdBrandHeader (char *string, int *stringlength, int *yof
 		j = (int)strlen (entry);
 		strcpy (string + *stringlength, entry);
 		*stringlength += j;
-		*yofs += 20;
+		*yofs += 18;
+
+		Com_sprintf (entry, sizeof(entry),
+			"xm %i yv %i dmstr 753 \"%s\" ",
+			-5 * (int)strlen (kpx_by), *yofs + -60-49, kpx_by);
+		j = (int)strlen (entry);
+		strcpy (string + *stringlength, entry);
+		*stringlength += j;
+		*yofs += 18;
+
+		Com_sprintf (entry, sizeof(entry),
+			"xm %i yv %i dmstr 689 \"%s\" ",
+			-5 * (int)strlen (kpx_dl), *yofs + -60-49, kpx_dl);
+		j = (int)strlen (entry);
+		strcpy (string + *stringlength, entry);
+		*stringlength += j;
+		*yofs += 22;
 
 		for (i = 0; gameheader[i]; i++)
 		{
@@ -76,7 +94,7 @@ static void KPX_AppendMotdBrandHeader (char *string, int *stringlength, int *yof
 			j = (int)strlen (entry);
 			strcpy (string + *stringlength, entry);
 			*stringlength += j;
-			*yofs += 20;
+			*yofs += 18;
 		}
 	}
 	else
