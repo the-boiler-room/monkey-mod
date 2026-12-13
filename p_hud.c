@@ -48,11 +48,11 @@ static void KPX_AppendMotdBrandHeader (char *string, int *stringlength, int *yof
 
 	if (kpx_ver)
 	{
-		char kpx_line[64];
-		const char *kpx_by = "by Joyeuse";
+		char kpx_line[96];
+		char mm_line[128];
 		const char *kpx_dl = "Download KPX at https://theboilerroom.party/kpx";
-		if (*yofs < 50)
-			*yofs = 50;
+		if (*yofs < 58)
+			*yofs = 58;
 		Com_sprintf (entry, sizeof(entry),
 			"alpha 1.0 xm -48 yv %i picn /pics/mmod/kpx_logo.tga alpha 0.75 ",
 			*yofs - 64 + -60-49);
@@ -60,22 +60,14 @@ static void KPX_AppendMotdBrandHeader (char *string, int *stringlength, int *yof
 		strcpy (string + *stringlength, entry);
 		*stringlength += j;
 
-		Com_sprintf (kpx_line, sizeof(kpx_line), "KPX v%s", kpx_ver);
+		Com_sprintf (kpx_line, sizeof(kpx_line), "KPX v%s by Joyeuse", kpx_ver);
 		Com_sprintf (entry, sizeof(entry),
 			"xm %i yv %i dmstr 973 \"%s\" ",
 			-5 * (int)strlen (kpx_line), *yofs + -60-49, kpx_line);
 		j = (int)strlen (entry);
 		strcpy (string + *stringlength, entry);
 		*stringlength += j;
-		*yofs += 18;
-
-		Com_sprintf (entry, sizeof(entry),
-			"xm %i yv %i dmstr 753 \"%s\" ",
-			-5 * (int)strlen (kpx_by), *yofs + -60-49, kpx_by);
-		j = (int)strlen (entry);
-		strcpy (string + *stringlength, entry);
-		*stringlength += j;
-		*yofs += 18;
+		*yofs += 20;
 
 		Com_sprintf (entry, sizeof(entry),
 			"xm %i yv %i dmstr 689 \"%s\" ",
@@ -83,19 +75,16 @@ static void KPX_AppendMotdBrandHeader (char *string, int *stringlength, int *yof
 		j = (int)strlen (entry);
 		strcpy (string + *stringlength, entry);
 		*stringlength += j;
-		*yofs += 22;
+		*yofs += 20;
 
-		for (i = 0; gameheader[i]; i++)
-		{
-			Com_sprintf (entry, sizeof(entry),
-				"xm %i yv %i dmstr %s \"%s\" ",
-				-5 * (int)strlen (gameheader[i]), *yofs + -60-49,
-				(i == 0) ? "863" : "753", gameheader[i]);
-			j = (int)strlen (entry);
-			strcpy (string + *stringlength, entry);
-			*stringlength += j;
-			*yofs += 18;
-		}
+		Com_sprintf (mm_line, sizeof(mm_line), "%s %s", gameheader[0], gameheader[1]);
+		Com_sprintf (entry, sizeof(entry),
+			"xm %i yv %i dmstr 863 \"%s\" ",
+			-5 * (int)strlen (mm_line), *yofs + -60-49, mm_line);
+		j = (int)strlen (entry);
+		strcpy (string + *stringlength, entry);
+		*stringlength += j;
+		*yofs += 20;
 	}
 	else
 	{
