@@ -2118,35 +2118,44 @@ skipskin:
 	s = Info_ValueForKey (userinfo, "hand");
 	if (s[0]) ent->client->pers.hand = atoi(s);
 
-	// screen width (for 4x2 end-of-game map vote thumbnail grid)
-	s = Info_ValueForKey (userinfo, "gl_mode");
-	if (s[0])
-	{
-		char *s2 = strchr (s, '(');
-		if (s2)
-			ent->client->pers.screenwidth = atoi (s2 + 1);
-		else
-		{
-			switch (atoi (s))
-			{
-			case 0: ent->client->pers.screenwidth = 640; break;
-			case 1: ent->client->pers.screenwidth = 800; break;
-			case 2: ent->client->pers.screenwidth = 960; break;
-			case 3: ent->client->pers.screenwidth = 1024; break;
-			case 4: ent->client->pers.screenwidth = 1152; break;
-			default: ent->client->pers.screenwidth = 1280; break;
-			}
-		}
-	}
-	else
-	{
-		// KPX and clients that do not report gl_mode in userinfo: default to 1280 for the 4x2 thumbnail grid
-		ent->client->pers.screenwidth = 1280;
-	}
-
 	// KPX cl_pistol_no_autoswitch per-client userinfo preference
 	s = Info_ValueForKey (userinfo, "pnas");
 	ent->client->kpx_pnas = (s[0] && atoi(s) != 0) ? true : false;
+	{
+		const char *clzs = Info_ValueForKey (userinfo, "clzs");
+		const char *crdr = Info_ValueForKey (userinfo, "crdr");
+		const char *ver_s = Info_ValueForKey (userinfo, "ver");
+		qboolean is_kpx = (s[0] || clzs[0] || crdr[0]
+			|| (ver_s[0] && (strstr (ver_s, "kpx") || strstr (ver_s, "KPX")))) ? true : false;
+
+		// screen width (for 4x2 end-of-game map vote thumbnail grid)
+		s = Info_ValueForKey (userinfo, "gl_mode");
+		if (s[0])
+		{
+			char *s2 = strchr (s, '(');
+			if (s2)
+				ent->client->pers.screenwidth = atoi (s2 + 1);
+			else if (is_kpx)
+				ent->client->pers.screenwidth = 1280;
+			else
+			{
+				switch (atoi (s))
+				{
+				case 0: ent->client->pers.screenwidth = 640; break;
+				case 1: ent->client->pers.screenwidth = 800; break;
+				case 2: ent->client->pers.screenwidth = 960; break;
+				case 3: ent->client->pers.screenwidth = 1024; break;
+				case 4: ent->client->pers.screenwidth = 1152; break;
+				default: ent->client->pers.screenwidth = 1280; break;
+				}
+			}
+		}
+		else
+		{
+			// KPX and clients that do not report gl_mode in userinfo: default to 1280 for the 4x2 thumbnail grid
+			ent->client->pers.screenwidth = 1280;
+		}
+	}
 
 	// save off the userinfo in case we want to check something later
 	strncpy (ent->client->pers.userinfo, userinfo, sizeof(ent->client->pers.userinfo)-1);
