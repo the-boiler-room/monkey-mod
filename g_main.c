@@ -100,6 +100,8 @@ cvar_t	*sv_respawn_weapons;
 cvar_t	*sv_respawn_ammo;
 cvar_t	*sv_respawn_powerups;
 cvar_t	*sv_activate_range;
+cvar_t	*g_weapon_cancel;
+cvar_t	*sv_reload_cancel;
 cvar_t	*sv_melee_cone;
 cvar_t	*sv_flame_hit;
 cvar_t	*sv_magmod_drop_invuln;

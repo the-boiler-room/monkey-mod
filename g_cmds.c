@@ -1,4 +1,5 @@
 #include "g_local.h"
+#include "g_func.h"
 #include "m_player.h"
 
 #include "voice_punk.h"
@@ -977,6 +978,80 @@ qboolean infront_angle_activate (vec3_t selfang, vec3_t selforg, vec3_t otherorg
 // END JOSEPH
 
 // JOSEPH 21-SEP-98
+static qboolean KPX_IsClosedBidirRotatingDoor (edict_t *target)
+{
+	edict_t	*master;
+
+	if (!target || !target->inuse || !target->classname)
+		return false;
+	if (strcmp (target->classname, "func_door_rotating") != 0)
+		return false;
+	master = ((target->flags & FL_TEAMSLAVE) && target->teammaster) ? target->teammaster : target;
+	if (!master || !master->inuse)
+		return false;
+	if (master->style != 0)
+		return false;
+	if (master->spawnflags & DOOR_START_OPEN)
+		return false;
+	if (master->key != 0)
+		return false;
+	if (master->moveinfo.state != STATE_BOTTOM)
+		return false;
+	return true;
+}
+
+void KPX_ClearDoorHold (edict_t *ent)
+{
+	if (!ent || !ent->client)
+		return;
+	ent->client->kpx_door_hold_ent = NULL;
+	ent->client->kpx_door_hold_start = 0.0f;
+}
+
+void KPX_UpdateDoorHold (edict_t *ent)
+{
+	gclient_t	*cl;
+	edict_t		*door;
+	float		held;
+	qboolean	still_held;
+
+	if (!ent || !ent->client)
+		return;
+	cl = ent->client;
+	door = cl->kpx_door_hold_ent;
+	if (!door)
+		return;
+
+	if (!ent->inuse || ent->health <= 0 || ent->deadflag ||
+		!door->inuse || !door->use || door->moveinfo.state != STATE_BOTTOM)
+	{
+		cl->kpx_door_hold_ent = NULL;
+		cl->kpx_door_hold_start = 0.0f;
+		return;
+	}
+
+	held = level.time - cl->kpx_door_hold_start;
+	still_held = (cl->buttons & BUTTON_ACTIVATE) != 0;
+
+	if (still_held && held >= 0.22f)
+	{
+		/* Hold >= 220ms: pull rotating door toward activator */
+		cl->kpx_door_hold_ent = NULL;
+		cl->kpx_door_hold_start = 0.0f;
+		door->activate_flags |= (ACTIVATE_AND_OPEN | ACTIVATE_PULL_OPEN);
+		door->use (door, ent, ent);
+	}
+	else if (!still_held && held >= 0.05f)
+	{
+		/* Tap < 220ms: normal push-away open */
+		cl->kpx_door_hold_ent = NULL;
+		cl->kpx_door_hold_start = 0.0f;
+		door->activate_flags &= ~ACTIVATE_PULL_OPEN;
+		door->activate_flags |= ACTIVATE_AND_OPEN;
+		door->use (door, ent, ent);
+	}
+}
+
 void Cmd_Activate_f (edict_t *ent)
 {
 	edict_t		*trav, *best;
@@ -1392,6 +1467,14 @@ startyourtriggers:
 			// END JOSEPH			
 
 			// we have a valid one so lets flag it
+			if (KPX_IsClosedBidirRotatingDoor (target))
+			{
+				edict_t *master = ((target->flags & FL_TEAMSLAVE) && target->teammaster) ? target->teammaster : target;
+				ent->client->kpx_door_hold_ent = master;
+				ent->client->kpx_door_hold_start = level.time;
+				target = NULL;
+				break;
+			}
 			target->activate_flags |= ACTIVATE_AND_OPEN;
 			break;
 		}

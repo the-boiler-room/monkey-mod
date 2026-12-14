@@ -1242,6 +1242,7 @@ void door_hit_bottom (edict_t *self)
 		self->s.sound = 0;
 	}
 	self->moveinfo.state = STATE_BOTTOM;
+	self->activate_flags &= ~(ACTIVATE_PULL_OPEN | ACTIVATE_PULLED_THIS_SWING);
 	door_use_areaportals (self, false);
 }
 
@@ -1349,6 +1350,17 @@ void door_go_up (edict_t *self, edict_t *activator)
 				// move it back
 				VectorClear (self->s.angles);
 				gi.linkentity(self);
+
+				if (self->activate_flags & ACTIVATE_PULL_OPEN)
+				{
+					self->activate_flags &= ~ACTIVATE_PULL_OPEN;
+					self->activate_flags |= ACTIVATE_PULLED_THIS_SWING;
+					VectorNegate (self->moveinfo.end_angles, self->moveinfo.end_angles);
+				}
+				else
+				{
+					self->activate_flags &= ~ACTIVATE_PULLED_THIS_SWING;
+				}
 			}
 		}
 
@@ -1367,6 +1379,7 @@ void door_go_up (edict_t *self, edict_t *activator)
 void door_use (edict_t *self, edict_t *other, edict_t *activator)
 {
 	edict_t	*ent;
+	qboolean	pull_open = false;
 
 
 	// RAFAEL
@@ -1381,7 +1394,8 @@ void door_use (edict_t *self, edict_t *other, edict_t *activator)
 			}
 			else
 			{
-				self->activate_flags &= ~ACTIVATE_AND_OPEN;
+				pull_open = (self->activate_flags & ACTIVATE_PULL_OPEN) != 0;
+				self->activate_flags &= ~(ACTIVATE_AND_OPEN | ACTIVATE_PULL_OPEN);
 				//gi.dprintf ("activator: %s used the door\n", activator->classname);	
 			}
 		}
@@ -1440,6 +1454,7 @@ void door_use (edict_t *self, edict_t *other, edict_t *activator)
 void door_use (edict_t *self, edict_t *other, edict_t *activator)
 {
 	edict_t	*ent;
+	qboolean	pull_open = false;
 
 
 	// RAFAEL
@@ -1454,7 +1469,8 @@ void door_use (edict_t *self, edict_t *other, edict_t *activator)
 			}
 			else
 			{
-				self->activate_flags &= ~ACTIVATE_AND_OPEN;
+				pull_open = (self->activate_flags & ACTIVATE_PULL_OPEN) != 0;
+				self->activate_flags &= ~(ACTIVATE_AND_OPEN | ACTIVATE_PULL_OPEN);
 				//gi.dprintf ("activator: %s used the door\n", activator->classname);	
 			}
 		}
@@ -1552,6 +1568,10 @@ void door_use (edict_t *self, edict_t *other, edict_t *activator)
 
 			ent->message = NULL;
 			ent->touch = NULL;
+			if (pull_open && !ent->style && strcmp (ent->classname, "func_door_rotating") == 0)
+				ent->activate_flags |= ACTIVATE_PULL_OPEN;
+			else
+				ent->activate_flags &= ~ACTIVATE_PULL_OPEN;
 			door_go_up (ent, activator);
 
 		}
@@ -1721,8 +1741,8 @@ void door_blocked  (edict_t *self, edict_t *other)
 
 
 // if a door has a negative wait, it would never come back if blocked,
-// so let it just squash the object to death real fast
-	if (self->moveinfo.wait >= 0)
+// so let it just squash the object to death real fast (except KPX pull-open rotating doors, which reverse safely)
+	if (self->moveinfo.wait >= 0 || (self->activate_flags & ACTIVATE_PULLED_THIS_SWING))
 	{
 		if (self->moveinfo.state == STATE_DOWN)
 		{
@@ -1732,7 +1752,10 @@ void door_blocked  (edict_t *self, edict_t *other)
 		else
 		{
 			for (ent = self->teammaster ; ent ; ent = ent->teamchain)
+			{
+				ent->activate_flags &= ~ACTIVATE_PULLED_THIS_SWING;
 				door_go_down (ent);
+			}
 		}
 	}
 }

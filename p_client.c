@@ -577,6 +577,7 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 
 	self->s.sound = 0;
 	self->client->weapon_sound = 0;
+	KPX_ClearDoorHold (self);
 
 	self->maxs[2] = -8;
 
@@ -2299,6 +2300,7 @@ void ClientDisconnect (edict_t *ent)
 
 	if (ent->inuse)
 	{
+		KPX_ClearDoorHold (ent);
 		KPX_CutsceneDetachClient (ent);
 		if (ent->solid != SOLID_NOT) DropCash(ent);
 		if (ent->client->resp.vote == CALLED_VOTE)
@@ -3202,6 +3204,7 @@ car_resume:
 	client->oldbuttons = client->buttons;
 	client->buttons = ucmd->buttons;
 	client->latched_buttons |= client->buttons & ~client->oldbuttons;
+	KPX_UpdateDoorHold (ent);
 
 	// save light level the player is standing on for
 	// monster sighting AI
@@ -3285,6 +3288,7 @@ void ClientBeginServerFrame (edict_t *ent)
 	else
 		client->weapon_thunk = false;
 
+	KPX_UpdateDoorHold (ent);
 	Think_FlashLight (ent);
 
 	if (ent->deadflag)

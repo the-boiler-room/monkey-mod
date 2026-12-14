@@ -810,6 +810,8 @@ extern	cvar_t	*sv_respawn_weapons;
 extern	cvar_t	*sv_respawn_ammo;
 extern	cvar_t	*sv_respawn_powerups;
 extern	cvar_t	*sv_activate_range;
+extern	cvar_t	*g_weapon_cancel;
+extern	cvar_t	*sv_reload_cancel;
 extern	cvar_t	*sv_melee_cone;
 extern	cvar_t	*sv_flame_hit;
 extern	cvar_t	*sv_magmod_drop_invuln;
@@ -1543,6 +1545,16 @@ struct gclient_s
 	solid_t				kpx_cs_oldsolid;
 	int					kpx_cs_oldmovetype;
 	int					kpx_cs_oldtakedamage;
+
+	/* KPX bidirectional rotating-door hold-to-pull state (strictly at end of gclient_t) */
+	edict_t				*kpx_door_hold_ent;
+	float				kpx_door_hold_start;
+
+	/* KPX g_weapon_cancel / sv_reload_cancel deferred clip-refill & recoil-lock state (strictly at end of gclient_t) */
+	int					kpx_reload_pending_max;
+	int					kpx_reload_pending_clip;
+	int					kpx_reload_pending_ammo;
+	int					kpx_weapon_fire_lock[16];
 };
 
 
@@ -1894,6 +1906,11 @@ struct edict_s
 // RAFAEL
 #define ACTIVATE_GENERAL  1
 #define	ACTIVATE_AND_OPEN 2
+#define ACTIVATE_PULL_OPEN 4
+#define ACTIVATE_PULLED_THIS_SWING 8
+
+void KPX_UpdateDoorHold (edict_t *ent);
+void KPX_ClearDoorHold (edict_t *ent);
 
 #define WEAPON_MOD_ROF		1
 #define WEAPON_MOD_RELOAD	2
