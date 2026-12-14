@@ -400,6 +400,45 @@ dflags		these flags are used to control how T_Damage works
 ============
 */
 
+static qboolean MP_PartAllowsLimbDismember (edict_t *targ, int part)
+{
+	char	*s;
+	char	modeldir[MAX_QPATH];
+	size_t	n = 0;
+
+	if (!targ || !targ->client)
+		return false;
+	if (part == PART_HEAD)
+		return true;
+	if (part != PART_BODY && part != PART_LEGS)
+		return false;
+
+	s = Info_ValueForKey (targ->client->pers.userinfo, "skin");
+	if (s)
+	{
+		while (s[n] && s[n] != '/' && s[n] != ' ' && n + 1 < sizeof(modeldir))
+		{
+			modeldir[n] = s[n];
+			n++;
+		}
+	}
+	modeldir[n] = '\0';
+	if (!modeldir[0])
+		strcpy (modeldir, "male_thug");
+
+	if (!Q_stricmp (modeldir, "male_thug") || !Q_stricmp (modeldir, "male_runt"))
+		return true;
+	/* Widely distributed dewobble/Kingpin-Central female_chick/body.mdx (478 KB) puts the
+	 * torso in subobject 5 instead of 0, so hiding arm bits 4..6 wipes the torso on clients
+	 * using that pack. female_chick/legs.mdx keeps pelvis in subobject 0 across both packs. */
+	if (!Q_stricmp (modeldir, "female_chick"))
+		return (part == PART_LEGS);
+
+	/* Custom player models rarely define Kingpin's 7 standard dismemberment vertex groups
+	 * (and some put torso/body geometry in subobjects 1..3). Keep headshots/decapitation safe. */
+	return false;
+}
+
 static void MP_RaisePartSkin (edict_t *targ, int part, int sub_start, int sub_end, int level)
 {
 	int s;
@@ -509,30 +548,36 @@ static void MP_ApplyCosmeticGore (edict_t *targ, int take, vec3_t point, vec3_t 
 		}
 		else if (explosive)
 		{
-			switch (rand() % 5)
+			int choices_part[5];
+			int choices_mask[5];
+			int nchoices = 0;
+
+			choices_part[nchoices] = PART_HEAD;
+			choices_mask[nchoices++] = (1 << 0) | (1 << 1);
+			if (MP_PartAllowsLimbDismember (targ, PART_BODY))
 			{
-			case 0:
-				dismember_part = PART_HEAD;
-				dismember_mask = (1 << 0) | (1 << 1);
-				break;
-			case 1:
-				dismember_part = PART_BODY;
-				dismember_mask = (1 << 1) | (1 << 2) | (1 << 3);
-				break;
-			case 2:
-				dismember_part = PART_BODY;
-				dismember_mask = (1 << 4) | (1 << 5) | (1 << 6);
-				break;
-			case 3:
-				dismember_part = PART_LEGS;
-				dismember_mask = (1 << 1) | (1 << 2) | (1 << 3);
-				break;
-			default:
-				dismember_part = PART_LEGS;
-				dismember_mask = (1 << 4) | (1 << 5) | (1 << 6);
-				break;
+				choices_part[nchoices] = PART_BODY;
+				choices_mask[nchoices++] = (1 << 1) | (1 << 2) | (1 << 3);
+				choices_part[nchoices] = PART_BODY;
+				choices_mask[nchoices++] = (1 << 4) | (1 << 5) | (1 << 6);
+			}
+			if (MP_PartAllowsLimbDismember (targ, PART_LEGS))
+			{
+				choices_part[nchoices] = PART_LEGS;
+				choices_mask[nchoices++] = (1 << 1) | (1 << 2) | (1 << 3);
+				choices_part[nchoices] = PART_LEGS;
+				choices_mask[nchoices++] = (1 << 4) | (1 << 5) | (1 << 6);
+			}
+			if (nchoices > 0)
+			{
+				int pick = rand () % nchoices;
+				dismember_part = choices_part[pick];
+				dismember_mask = choices_mask[pick];
 			}
 		}
+
+		if (dismember_part >= 0 && !MP_PartAllowsLimbDismember (targ, dismember_part))
+			dismember_part = -1;
 
 		if (dismember_part >= 0)
 		{
@@ -1257,6 +1302,9 @@ void SpawnGibShotOff (edict_t *self, int mdx_part, int mdx_subobject, vec3_t dir
 	}
 	else if (mdx_part == PART_LEGS || mdx_part == PART_BODY)
 	{
+		if (deathmatch_value && self->client && !MP_PartAllowsLimbDismember (self, mdx_part))
+			return;
+
 		// sub object 0 cant be blown off
 		if (mdx_subobject == 0)
 		{
