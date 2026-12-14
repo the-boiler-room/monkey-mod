@@ -2053,10 +2053,38 @@ void Cmd_CommandList_f (edict_t *ent)
 			"      4 : Team DM\n");
 }
 
+static qboolean MM_IsVoteSpectator (const edict_t *ent)
+{
+	if (!ent || !ent->client)
+		return true;
+	if (ent->client->pers.spectator == SPECTATING)
+		return true;
+	if (teamplay && teamplay->value && ent->client->pers.team != 1 && ent->client->pers.team != 2)
+		return true;
+	return false;
+}
+
+static int MM_CountVoteEligible (qboolean *out_active_only)
+{
+	edict_t	*dude;
+	int		i, active = 0, total = 0;
+
+	for_each_player(dude, i)
+	{
+		total++;
+		if (!MM_IsVoteSpectator(dude))
+			active++;
+	}
+	if (out_active_only)
+		*out_active_only = (active > 0) ? true : false;
+	return (active > 0) ? active : total;
+}
+
 void Cmd_Yes_f (edict_t *ent)
 {
 	edict_t		*dude;
 	int			i, nop, novy;
+	qboolean	active_only = false;
 	char		command [256];
 
 	if (level.voteset == NO_VOTES)
@@ -2065,15 +2093,23 @@ void Cmd_Yes_f (edict_t *ent)
 		cprintf(ent, PRINT_HIGH, "You have already voted\n");
 	else
 	{
+		nop = MM_CountVoteEligible(&active_only);
+		if (active_only && MM_IsVoteSpectator(ent))
+		{
+			cprintf(ent, PRINT_HIGH, "Spectators are excluded from active-game votes\n");
+			return;
+		}
 		ent->client->resp.vote = YES;
-		nop=0;
-		novy=0;
+		novy = 0;
 		for_each_player(dude,i)
 		{
+			if (active_only && MM_IsVoteSpectator(dude))
+				continue;
 			if ((dude->client->resp.vote == YES) || (dude->client->resp.vote == CALLED_VOTE))
-				novy ++;
-			nop++;
+				novy++;
 		}
+		if (nop < 1)
+			nop = 1;
 		gi.bprintf (PRINT_HIGH, "%d out of %d have voted YES\n", novy, nop);
 		if ((novy *2) > nop)
 		{
@@ -2114,6 +2150,7 @@ void Cmd_No_f (edict_t *ent)
 {
 	edict_t		*dude;
 	int			i, nop, novn;
+	qboolean	active_only = false;
 
 	if (level.voteset == NO_VOTES)
 		cprintf(ent, PRINT_HIGH, "There is nothing to vote on at this time\n");
@@ -2121,15 +2158,23 @@ void Cmd_No_f (edict_t *ent)
 		cprintf(ent, PRINT_HIGH, "You have already voted\n");
 	else
 	{
+		nop = MM_CountVoteEligible(&active_only);
+		if (active_only && MM_IsVoteSpectator(ent))
+		{
+			cprintf(ent, PRINT_HIGH, "Spectators are excluded from active-game votes\n");
+			return;
+		}
 		ent->client->resp.vote = NO;
-		nop = 0;
 		novn = 0;
 		for_each_player(dude,i)
 		{
+			if (active_only && MM_IsVoteSpectator(dude))
+				continue;
 			if (dude->client->resp.vote == NO)
-				novn ++;
-			nop++;
+				novn++;
 		}
+		if (nop < 1)
+			nop = 1;
 		if ((novn *2) >= nop)
 		{
 			switch (level.voteset) // Papa - if you wanted to add different types of votes, you could do it here
@@ -2186,12 +2231,13 @@ void Cmd_Elect_f (edict_t *ent)
 
 	if (level.voteset == NO_VOTES)
 	{
+		qboolean active_only = false;
 		for_each_player(dude,i)
 		{
 			dude->client->resp.vote = 0;
-			count++;
 		}
-		if (count == 1)
+		count = MM_CountVoteEligible(&active_only);
+		if (count <= 1 && (!active_only || !MM_IsVoteSpectator(ent)))
 		{
 			ent->client->pers.admin = ELECTED;
 			gi.bprintf (PRINT_HIGH, "%s has been elected admin\n", ent->client->pers.netname);
@@ -2210,6 +2256,9 @@ void Cmd_Elect_f (edict_t *ent)
 void Cmd_MapList_f (edict_t *ent)
 {
 	int		i;
+	char	chunk[512];
+	char	line[96];
+	int		clen = 0;
 
 	if (!num_maps)
 	{
@@ -2218,12 +2267,41 @@ void Cmd_MapList_f (edict_t *ent)
 	}
 
 	cprintf(ent, PRINT_HIGH, "Valid maps for this server:\n");
+	chunk[0] = 0;
 	i = 0;
 	if (num_maps > 20)
+	{
 		for (; i<num_maps-1; i+=2)
-			cprintf(ent, PRINT_HIGH, "   %-17s   %s\n", maplist[i], maplist[i+1]);
+		{
+			int llen;
+			Com_sprintf(line, sizeof(line), "   %-24s   %s\n", maplist[i], maplist[i+1]);
+			llen = (int)strlen(line);
+			if (clen + llen >= (int)sizeof(chunk) - 1)
+			{
+				cprintf(ent, PRINT_HIGH, "%s", chunk);
+				clen = 0;
+				chunk[0] = 0;
+			}
+			memcpy(chunk + clen, line, (size_t)llen + 1);
+			clen += llen;
+		}
+	}
 	for (; i<num_maps; i++)
-		cprintf(ent, PRINT_HIGH, "   %s\n", maplist[i]);
+	{
+		int llen;
+		Com_sprintf(line, sizeof(line), "   %s\n", maplist[i]);
+		llen = (int)strlen(line);
+		if (clen + llen >= (int)sizeof(chunk) - 1)
+		{
+			cprintf(ent, PRINT_HIGH, "%s", chunk);
+			clen = 0;
+			chunk[0] = 0;
+		}
+		memcpy(chunk + clen, line, (size_t)llen + 1);
+		clen += llen;
+	}
+	if (clen > 0)
+		cprintf(ent, PRINT_HIGH, "%s", chunk);
 }
 
 qboolean ValidMap (char *mapname)
@@ -2279,13 +2357,14 @@ void Cmd_ChangeMap_f (edict_t *ent)
 			edict_t		*dude;
 			int			count=0;
 			int			i;
+			qboolean	active_only = false;
 
 			for_each_player(dude,i)
 			{
 				dude->client->resp.vote = 0;
-				count++;
 			}
-			if (count > 1)
+			count = MM_CountVoteEligible(&active_only);
+			if (count > 1 || (active_only && MM_IsVoteSpectator(ent)))
 			{
 				strncpy(votemap, s, sizeof(votemap)-1);
 				gi.bprintf(PRINT_CHAT, "%s has requested a map change to %s. Please vote YES or NO\n", ent->client->pers.netname, votemap);
@@ -2336,13 +2415,14 @@ void Cmd_VoteMap_f (edict_t *ent)
 		edict_t	*dude;
 		int		count = 0;
 		int		i;
+		qboolean active_only = false;
 
 		for_each_player(dude, i)
 		{
 			dude->client->resp.vote = 0;
-			count++;
 		}
-		if (count > 1)
+		count = MM_CountVoteEligible(&active_only);
+		if (count > 1 || (active_only && MM_IsVoteSpectator(ent)))
 		{
 			strncpy(votemap, s, sizeof(votemap) - 1);
 			votemap[sizeof(votemap) - 1] = 0;
