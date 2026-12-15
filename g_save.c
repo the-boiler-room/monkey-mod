@@ -339,6 +339,8 @@ void InitGame (void)
 	sv_activate_range = gi.cvar ("sv_activate_range", "1", 0);
 	sv_stealth_doors = gi.cvar ("sv_stealth_doors", "1", 0);
 	sv_pull_doors = gi.cvar ("sv_pull_doors", "1", 0);
+	sv_auto_balance = gi.cvar ("sv_auto_balance", "1", 0);
+	KPX_MMBal_Init ();
 	g_weapon_cancel = gi.cvar ("g_weapon_cancel", "1", CVAR_SERVERINFO | CVAR_ARCHIVE);
 	sv_reload_cancel = gi.cvar ("sv_reload_cancel", g_weapon_cancel->value ? "1" : "0", CVAR_SERVERINFO);
 	g_weapon_cancel->modified = false;

@@ -102,6 +102,7 @@ cvar_t	*sv_respawn_powerups;
 cvar_t	*sv_activate_range;
 cvar_t	*sv_stealth_doors;
 cvar_t	*sv_pull_doors;
+cvar_t	*sv_auto_balance;
 cvar_t	*g_weapon_cancel;
 cvar_t	*sv_reload_cancel;
 cvar_t	*sv_melee_cone;
@@ -419,6 +420,8 @@ void EndDMLevel (void)
 {
 	edict_t		*ent;
 	char		*nextmap;
+
+	KPX_MMBal_OnMatchEnd ();
 
 	// stay on same level flag
 	if ((int)dmflags->value & DF_SAME_LEVEL)

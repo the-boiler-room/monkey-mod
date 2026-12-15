@@ -812,6 +812,7 @@ extern	cvar_t	*sv_respawn_powerups;
 extern	cvar_t	*sv_activate_range;
 extern	cvar_t	*sv_stealth_doors;
 extern	cvar_t	*sv_pull_doors;
+extern	cvar_t	*sv_auto_balance;
 extern	cvar_t	*g_weapon_cancel;
 extern	cvar_t	*sv_reload_cancel;
 extern	cvar_t	*sv_melee_cone;
@@ -1989,6 +1990,12 @@ int KPX_ItemRespawnCategory (edict_t *ent);
 float KPX_ItemRespawnDelay (edict_t *ent, float default_delay);
 void KPX_BagmanIntermission (void);
 void KPX_ApplyEntityScale (edict_t *ent);
+void KPX_MMBal_Init (void);
+void KPX_MMBal_OnDisconnect (edict_t *ent);
+void KPX_MMBal_NoteDeath (edict_t *ent);
+void KPX_MMBal_OnMatchEnd (void);
+int  KPX_MMBal_BetweenMatches (edict_t *swapped_out[], int max_out);
+int  KPX_MMBal_PickJoinTeam (edict_t *self);
 
 
 extern char maplist[1024][32];

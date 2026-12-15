@@ -214,6 +214,8 @@ void ClientObituary (edict_t *self, edict_t *inflictor, edict_t *attacker)
 		message2 = "";
 
 		// in deathmatch, track deaths
+		if (mod != MOD_TELEFRAG)
+			KPX_MMBal_NoteDeath (self);
 		if (mod != MOD_TELEFRAG && (int)teamplay->value != 1)
 			self->client->resp.deposited++;
 
@@ -2307,6 +2309,7 @@ void ClientDisconnect (edict_t *ent)
 		KPX_ClearDoorHold (ent);
 		KPX_DoorClearOpener (ent);
 		KPX_CutsceneDetachClient (ent);
+		KPX_MMBal_OnDisconnect (ent);
 		if (ent->solid != SOLID_NOT) DropCash(ent);
 		if (ent->client->resp.vote == CALLED_VOTE)
 			level.voteset = NO_VOTES;

@@ -258,14 +258,29 @@ void Start_Match () // Starts the match
 void Start_Pub () // Starts a public game
 {
 	edict_t		*self;
-	int			i;
+	edict_t		*swapped[64];
+	int			i, j, nswapped;
+
+	nswapped = KPX_MMBal_BetweenMatches (swapped, 64);
 
 	level.modeset = PUBLICSPAWN;
 	level.startframe = level.framenum;
 	level.is_spawn = false;
 	for_each_player(self,i)
 	{
-		gi.centerprintf(self, "Let the fun begin!");
+		qboolean was_swapped = false;
+		for (j = 0; j < nswapped; j++)
+		{
+			if (swapped[j] == self)
+			{
+				was_swapped = true;
+				break;
+			}
+		}
+		if (was_swapped && self->client->pers.team >= 1 && self->client->pers.team <= 2)
+			gi.centerprintf(self, "Auto-balanced to %s!\nLet the fun begin!", team_names[self->client->pers.team]);
+		else
+			gi.centerprintf(self, "Let the fun begin!");
 		self->client->resp.is_spawn = false;
 	}
 	gi.dprintf("Let the fun begin!\n");

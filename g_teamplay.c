@@ -2,6 +2,7 @@
 // g_teamplay.c - teamplay oriented code
 
 #include "g_local.h"
+#include "kpx_balance.h"
 
 
 #define	CASH_ROLL			10
@@ -661,10 +662,227 @@ qboolean Teamplay_ValidateJoinTeam( edict_t *self, int teamindex )
 	return true;
 }
 
+// KPX: Historical + last-round skill auto-balancer (sv_auto_balance)
+static kpx_bal_store_t	s_mm_bal;
+static qboolean			s_mm_recorded = false;
+
+void KPX_MMBal_Init (void)
+{
+	cvar_t		*game_dir, *write_dir, *base_dir;
+	const char	*dir, *root;
+	char		path[260];
+
+	game_dir = gi.cvar ("game", "", 0);
+	write_dir = gi.cvar ("kp_writedir", "", 0);
+	base_dir = gi.cvar ("basedir", "", 0);
+	dir = (game_dir && game_dir->string && game_dir->string[0]) ? game_dir->string : "main";
+	root = (write_dir && write_dir->string && write_dir->string[0]) ? write_dir->string
+		: ((base_dir && base_dir->string && base_dir->string[0] && strcmp (base_dir->string, ".") != 0) ? base_dir->string : "");
+	if (root[0])
+		Com_sprintf (path, sizeof(path), "%s/%s/kpx_balance.dat", root, dir);
+	else
+		Com_sprintf (path, sizeof(path), "%s/kpx_balance.dat", dir);
+	KPX_Bal_Init (&s_mm_bal, path);
+	KPX_Bal_Load (&s_mm_bal, path);
+	s_mm_recorded = false;
+}
+
+void KPX_MMBal_OnDisconnect (edict_t *ent)
+{
+	int slot;
+	if (!ent || !ent->client)
+		return;
+	slot = (int)(ent - g_edicts - 1);
+	KPX_Bal_ResetSlot (&s_mm_bal, slot);
+}
+
+void KPX_MMBal_NoteDeath (edict_t *ent)
+{
+	int slot;
+	if (!ent || !ent->client)
+		return;
+	slot = (int)(ent - g_edicts - 1);
+	KPX_Bal_NoteDeath (&s_mm_bal, slot, ent->client->pers.netname);
+}
+
+void KPX_MMBal_OnMatchEnd (void)
+{
+	edict_t	*ent;
+	int		i, winner = 0, recorded = 0;
+
+	if (!teamplay->value || level.modeset != PUBLIC || s_mm_recorded)
+		return;
+	if (level.framenum < level.startframe + 150)
+		return;
+
+	if (!s_mm_bal.loaded)
+		KPX_MMBal_Init ();
+
+	if (team_cash[1] > team_cash[2])
+		winner = 1;
+	else if (team_cash[2] > team_cash[1])
+		winner = 2;
+
+	for_each_player (ent, i)
+	{
+		int slot = (int)(ent - g_edicts - 1);
+		int team, frags, deaths, dep, stole, won;
+		float minutes, perf;
+
+		if (!ent->inuse || !ent->client || !ent->client->pers.connected)
+			continue;
+		if (ent->client->pers.spectator != PLAYING)
+			continue;
+		team = ent->client->pers.team;
+		if (team != 1 && team != 2)
+			continue;
+
+		frags = ent->client->resp.score;
+		if ((int)teamplay->value == 1)
+		{
+			deaths = (slot >= 0 && slot < KPX_BAL_MAX_SLOTS) ? s_mm_bal.slots[slot].deaths_accum : 0;
+			dep = ent->client->resp.deposited;
+			stole = ent->client->resp.stole;
+		}
+		else
+		{
+			deaths = ent->client->resp.deposited;
+			if (slot >= 0 && slot < KPX_BAL_MAX_SLOTS && s_mm_bal.slots[slot].deaths_accum > deaths)
+				deaths = s_mm_bal.slots[slot].deaths_accum;
+			dep = 0;
+			stole = 0;
+		}
+
+		if (ent->client->resp.time > 0)
+			minutes = (float)ent->client->resp.time / 600.0f;
+		else
+			minutes = (float)(level.framenum - ent->client->resp.enterframe) / 600.0f;
+		if (minutes < 0.5f && frags == 0 && deaths == 0 && dep == 0 && stole == 0)
+			continue;
+		if (minutes < 0.5f)
+			minutes = 0.5f;
+
+		won = (winner == 0) ? 0 : ((team == winner) ? 1 : -1);
+		if ((int)teamplay->value == 1)
+			perf = KPX_Bal_ComputePerfBagman (frags, deaths, dep, stole, minutes, won);
+		else
+			perf = KPX_Bal_ComputePerfTDM (frags, deaths, minutes, won);
+
+		KPX_Bal_RecordPerformance (&s_mm_bal, slot, ent->client->pers.netname,
+								   0, perf, frags, deaths, dep + stole, won, 0);
+		recorded++;
+	}
+
+	s_mm_recorded = true;
+	if (recorded > 0)
+		KPX_Bal_Save (&s_mm_bal);
+}
+
+int KPX_MMBal_BetweenMatches (edict_t *swapped_out[], int max_out)
+{
+	kpx_bal_player_t	list[KPX_BAL_MAX_SLOTS];
+	edict_t				*ents[KPX_BAL_MAX_SLOTS];
+	kpx_bal_result_t	res;
+	edict_t				*ent;
+	int					i, n = 0, swaps, out_n = 0;
+
+	s_mm_recorded = false;
+	for (i = 0; i < KPX_BAL_MAX_SLOTS; i++)
+		s_mm_bal.slots[i].deaths_accum = 0;
+
+	if (!teamplay->value || !sv_auto_balance || !sv_auto_balance->value)
+		return 0;
+
+	if (!s_mm_bal.loaded)
+		KPX_MMBal_Init ();
+
+	for_each_player (ent, i)
+	{
+		int slot = (int)(ent - g_edicts - 1);
+		if (!ent->inuse || !ent->client || !ent->client->pers.connected)
+			continue;
+		if (ent->client->pers.spectator != PLAYING)
+			continue;
+		if (ent->client->pers.team != 1 && ent->client->pers.team != 2)
+			continue;
+		if (n >= KPX_BAL_MAX_SLOTS)
+			break;
+
+		memset (&list[n], 0, sizeof(list[n]));
+		list[n].slot = slot;
+		list[n].name = ent->client->pers.netname;
+		list[n].team = ent->client->pers.team;
+		list[n].is_bot = KPX_Bal_IsBotName (ent->client->pers.netname);
+		ents[n] = ent;
+		n++;
+	}
+
+	if (n < 2)
+		return 0;
+
+	swaps = KPX_Bal_ComputeBalance (&s_mm_bal, list, n, &res);
+	if (swaps <= 0)
+		return 0;
+
+	for (i = 0; i < n; i++)
+	{
+		if (!list[i].swapped)
+			continue;
+		ent = ents[i];
+		ent->client->pers.team = list[i].team;
+		ClientUserinfoChanged (ent, ent->client->pers.userinfo);
+		gi.bprintf (PRINT_HIGH, "Auto-balance: moved %s to %s\n",
+					ent->client->pers.netname, team_names[list[i].team]);
+		if (swapped_out && out_n < max_out)
+			swapped_out[out_n++] = ent;
+	}
+	return out_n;
+}
+
+int KPX_MMBal_PickJoinTeam (edict_t *self)
+{
+	kpx_bal_player_t	existing[KPX_BAL_MAX_SLOTS];
+	edict_t				*ent;
+	int					i, n = 0;
+
+	if (!s_mm_bal.loaded)
+		KPX_MMBal_Init ();
+
+	for (i = 1; i <= (int)maxclients->value && n < KPX_BAL_MAX_SLOTS; i++)
+	{
+		ent = &g_edicts[i];
+		if (!ent->inuse || !ent->client || ent == self)
+			continue;
+		if (ent->client->pers.spectator != PLAYING)
+			continue;
+		if (ent->client->pers.team != 1 && ent->client->pers.team != 2)
+			continue;
+
+		memset (&existing[n], 0, sizeof(existing[n]));
+		existing[n].slot = i - 1;
+		existing[n].name = ent->client->pers.netname;
+		existing[n].team = ent->client->pers.team;
+		existing[n].is_bot = KPX_Bal_IsBotName (ent->client->pers.netname);
+		n++;
+	}
+
+	return KPX_Bal_PickJoinTeam (&s_mm_bal, existing, n,
+								 self->client->pers.netname,
+								 KPX_Bal_IsBotName (self->client->pers.netname));
+}
+
 void Teamplay_AutoJoinTeam( edict_t *self )
 {
 	int	team_count[2];
 	int	i;
+
+	if (sv_auto_balance && sv_auto_balance->value)
+	{
+		self->client->pers.team = KPX_MMBal_PickJoinTeam (self);
+		self->client->pers.spectator = PLAYING;
+		Teamplay_ValidateJoinTeam (self, self->client->pers.team);
+		return;
+	}
 
 	// count number of players on each team, assign the team with least players
 
