@@ -810,6 +810,8 @@ extern	cvar_t	*sv_respawn_weapons;
 extern	cvar_t	*sv_respawn_ammo;
 extern	cvar_t	*sv_respawn_powerups;
 extern	cvar_t	*sv_activate_range;
+extern	cvar_t	*sv_stealth_doors;
+extern	cvar_t	*sv_pull_doors;
 extern	cvar_t	*g_weapon_cancel;
 extern	cvar_t	*sv_reload_cancel;
 extern	cvar_t	*sv_melee_cone;
@@ -1555,6 +1557,12 @@ struct gclient_s
 	int					kpx_reload_pending_clip;
 	int					kpx_reload_pending_ammo;
 	int					kpx_weapon_fire_lock[16];
+
+	/* KPX stealth/pull door input & client capability state (strictly at end of gclient_t) */
+	qboolean			kpx_client;
+	qboolean			kpx_seen_btn_activate;
+	qboolean			kpx_activate_held;
+	int					kpx_last_forwardmove;
 };
 
 
@@ -1908,6 +1916,10 @@ struct edict_s
 #define	ACTIVATE_AND_OPEN 2
 #define ACTIVATE_PULL_OPEN 4
 #define ACTIVATE_PULLED_THIS_SWING 8
+#define ACTIVATE_STEALTH_OPEN 16
+
+void KPX_DoorNoteClientThink (edict_t *ent);
+void KPX_DoorClearOpener (edict_t *ent);
 
 void KPX_UpdateDoorHold (edict_t *ent);
 void KPX_ClearDoorHold (edict_t *ent);

@@ -578,6 +578,7 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 	self->s.sound = 0;
 	self->client->weapon_sound = 0;
 	KPX_ClearDoorHold (self);
+	KPX_DoorClearOpener (self);
 
 	self->maxs[2] = -8;
 
@@ -1371,6 +1372,7 @@ void PutClientInServer (edict_t *ent)
 	// clear everything but the persistant data (and KPX cross-spawn tail fields)
 	{
 		qboolean	saved_pnas = client->kpx_pnas;
+		qboolean	saved_kpx_client = client->kpx_client;
 		edict_t		*saved_last_spawn = client->kpx_last_spawn;
 		vec3_t		saved_death_origin;
 		qboolean	saved_has_death = client->kpx_has_death_origin;
@@ -1381,6 +1383,7 @@ void PutClientInServer (edict_t *ent)
 		client->pers = saved;
 		client->resp = resp;
 		client->kpx_pnas = saved_pnas;
+		client->kpx_client = saved_kpx_client;
 		client->kpx_last_spawn = saved_last_spawn;
 		VectorCopy (saved_death_origin, client->kpx_last_death_origin);
 		client->kpx_has_death_origin = saved_has_death;
@@ -2128,6 +2131,7 @@ skipskin:
 		const char *ver_s = Info_ValueForKey (userinfo, "ver");
 		qboolean is_kpx = (s[0] || clzs[0] || crdr[0]
 			|| (ver_s[0] && (strstr (ver_s, "kpx") || strstr (ver_s, "KPX")))) ? true : false;
+		ent->client->kpx_client = is_kpx;
 
 		// screen width (for 4x2 end-of-game map vote thumbnail grid)
 		s = Info_ValueForKey (userinfo, "gl_mode");
@@ -2301,6 +2305,7 @@ void ClientDisconnect (edict_t *ent)
 	if (ent->inuse)
 	{
 		KPX_ClearDoorHold (ent);
+		KPX_DoorClearOpener (ent);
 		KPX_CutsceneDetachClient (ent);
 		if (ent->solid != SOLID_NOT) DropCash(ent);
 		if (ent->client->resp.vote == CALLED_VOTE)
@@ -3204,6 +3209,13 @@ car_resume:
 	client->oldbuttons = client->buttons;
 	client->buttons = ucmd->buttons;
 	client->latched_buttons |= client->buttons & ~client->oldbuttons;
+	client->kpx_last_forwardmove = ucmd->forwardmove;
+	if (client->buttons & BUTTON_ACTIVATE)
+	{
+		client->kpx_seen_btn_activate = true;
+		client->kpx_activate_held = false;
+	}
+	KPX_DoorNoteClientThink (ent);
 	KPX_UpdateDoorHold (ent);
 
 	// save light level the player is standing on for

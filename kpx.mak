@@ -35,6 +35,8 @@ all: dirs $(OUT)\gamex86.dll
 dirs:
 	@if not exist $(OBJ) mkdir $(OBJ)
 
+$(OBJS): g_local.h q_shared.h game.h
+
 $(OUT)\gamex86.dll: $(OBJS) game.def
 	cd $(OUT) && link $(LFLAGS) /out:gamex86.dll $(LINK_OBJS) $(LIBS)
 

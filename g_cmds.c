@@ -1000,56 +1000,28 @@ static qboolean KPX_IsClosedBidirRotatingDoor (edict_t *target)
 	return true;
 }
 
+static qboolean KPX_IsDoorEntity (edict_t *target)
+{
+	if (!target || !target->inuse || !target->classname)
+		return false;
+	return (strcmp (target->classname, "func_door") == 0
+		|| strcmp (target->classname, "func_door_rotating") == 0);
+}
+
 void KPX_ClearDoorHold (edict_t *ent)
 {
 	if (!ent || !ent->client)
 		return;
 	ent->client->kpx_door_hold_ent = NULL;
 	ent->client->kpx_door_hold_start = 0.0f;
+	ent->client->kpx_activate_held = false;
 }
 
 void KPX_UpdateDoorHold (edict_t *ent)
 {
-	gclient_t	*cl;
-	edict_t		*door;
-	float		held;
-	qboolean	still_held;
-
-	if (!ent || !ent->client)
-		return;
-	cl = ent->client;
-	door = cl->kpx_door_hold_ent;
-	if (!door)
-		return;
-
-	if (!ent->inuse || ent->health <= 0 || ent->deadflag ||
-		!door->inuse || !door->use || door->moveinfo.state != STATE_BOTTOM)
-	{
-		cl->kpx_door_hold_ent = NULL;
-		cl->kpx_door_hold_start = 0.0f;
-		return;
-	}
-
-	held = level.time - cl->kpx_door_hold_start;
-	still_held = (cl->buttons & BUTTON_ACTIVATE) != 0;
-
-	if (still_held && held >= 0.22f)
-	{
-		/* Hold >= 220ms: pull rotating door toward activator */
-		cl->kpx_door_hold_ent = NULL;
-		cl->kpx_door_hold_start = 0.0f;
-		door->activate_flags |= (ACTIVATE_AND_OPEN | ACTIVATE_PULL_OPEN);
-		door->use (door, ent, ent);
-	}
-	else if (!still_held && held >= 0.05f)
-	{
-		/* Tap < 220ms: normal push-away open */
-		cl->kpx_door_hold_ent = NULL;
-		cl->kpx_door_hold_start = 0.0f;
-		door->activate_flags &= ~ACTIVATE_PULL_OPEN;
-		door->activate_flags |= ACTIVATE_AND_OPEN;
-		door->use (door, ent, ent);
-	}
+	/* Legacy hold-to-pull delay removed: pull-open is now activate+back (sv_pull_doors),
+	 * and holding +activate performs silent 4x-slower door opening (sv_stealth_doors). */
+	(void)ent;
 }
 
 void Cmd_Activate_f (edict_t *ent)
@@ -1467,12 +1439,20 @@ startyourtriggers:
 			// END JOSEPH			
 
 			// we have a valid one so lets flag it
-			if (KPX_IsClosedBidirRotatingDoor (target))
+			if (KPX_IsDoorEntity (target))
 			{
 				edict_t *master = ((target->flags & FL_TEAMSLAVE) && target->teammaster) ? target->teammaster : target;
-				ent->client->kpx_door_hold_ent = master;
-				ent->client->kpx_door_hold_start = level.time;
-				target = NULL;
+				master->activate_flags &= ~(ACTIVATE_PULL_OPEN | ACTIVATE_STEALTH_OPEN);
+				if (sv_pull_doors && sv_pull_doors->value
+					&& KPX_IsClosedBidirRotatingDoor (master)
+					&& ent->client->kpx_last_forwardmove < 0)
+				{
+					master->activate_flags |= ACTIVATE_PULL_OPEN;
+				}
+				if (sv_stealth_doors && sv_stealth_doors->value)
+					master->activate_flags |= ACTIVATE_STEALTH_OPEN;
+				master->activate_flags |= ACTIVATE_AND_OPEN;
+				target = master;
 				break;
 			}
 			target->activate_flags |= ACTIVATE_AND_OPEN;
@@ -3563,7 +3543,17 @@ void ClientCommand (edict_t *ent)
 		Cmd_WeapNext_f (ent);
 	// JOSEPH 29-DEC-98
 	else if (Q_stricmp (cmd, "+activate") == 0)
+	{
+		if (ent->client && !ent->deadflag && ent->health > 0 && !ent->client->kpx_seen_btn_activate)
+			ent->client->kpx_activate_held = true;
 		Cmd_Activate_f (ent);
+	}
+	else if (Q_stricmp (cmd, "-activate") == 0)
+	{
+		if (ent->client)
+			ent->client->kpx_activate_held = false;
+		return;
+	}
 	else if (Q_stricmp (cmd, "holster") == 0)
 		Cmd_Holster_f (ent);
 	else if (Q_stricmp (cmd, "hud") == 0)

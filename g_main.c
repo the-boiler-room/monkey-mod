@@ -100,6 +100,8 @@ cvar_t	*sv_respawn_weapons;
 cvar_t	*sv_respawn_ammo;
 cvar_t	*sv_respawn_powerups;
 cvar_t	*sv_activate_range;
+cvar_t	*sv_stealth_doors;
+cvar_t	*sv_pull_doors;
 cvar_t	*g_weapon_cancel;
 cvar_t	*sv_reload_cancel;
 cvar_t	*sv_melee_cone;
