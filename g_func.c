@@ -1558,6 +1558,9 @@ static void KPX_DoorApplyTeamDirection (edict_t *master, qboolean want_pull)
 {
 	edict_t *ent;
 
+	if (want_pull && (!sv_pull_doors || !sv_pull_doors->value))
+		return;
+
 	for (ent = master; ent; ent = ent->teamchain)
 	{
 		kpx_door_mod_t	*m = KPX_DoorFindMod (ent);
@@ -1664,6 +1667,12 @@ static void KPX_DoorStealthThink (edict_t *self)
 
 	master = KPX_DoorMaster (self);
 
+	if (!sv_stealth_doors || !sv_stealth_doors->value)
+	{
+		KPX_DoorReleaseStealth (master);
+		return;
+	}
+
 	still_held = KPX_ClientHoldingActivate (m->opener);
 	if (still_held)
 	{
@@ -1678,6 +1687,7 @@ static void KPX_DoorStealthThink (edict_t *self)
 
 	/* Early same-frame pull-open catch (even on quick tap) and mid-swing reversal while held */
 	if (m->pull_recheck && m->going_up && level.time <= m->start_time + 0.12f
+		&& (sv_pull_doors && sv_pull_doors->value)
 		&& m->opener && m->opener->inuse && m->opener->client
 		&& m->opener->client->kpx_last_forwardmove < 0)
 	{
@@ -1949,6 +1959,11 @@ void KPX_DoorNoteClientThink (edict_t *ent)
 
 		if (m->stealth)
 		{
+			if (!sv_stealth_doors || !sv_stealth_doors->value)
+			{
+				KPX_DoorReleaseStealth (master);
+				continue;
+			}
 			if (holding)
 			{
 				edict_t *e;
@@ -1959,6 +1974,7 @@ void KPX_DoorNoteClientThink (edict_t *ent)
 						em->seen_hold = true;
 				}
 				if (m->pull_recheck && m->going_up && level.time <= m->start_time + 0.12f
+					&& (sv_pull_doors && sv_pull_doors->value)
 					&& ent->client->kpx_last_forwardmove < 0)
 				{
 					KPX_DoorApplyTeamDirection (master, true);
@@ -1971,6 +1987,7 @@ void KPX_DoorNoteClientThink (edict_t *ent)
 			else if (m->seen_hold || level.time >= m->start_time + 0.12f)
 			{
 				if (m->pull_recheck && m->going_up && level.time <= m->start_time + 0.12f
+					&& (sv_pull_doors && sv_pull_doors->value)
 					&& ent->client->kpx_last_forwardmove < 0)
 				{
 					KPX_DoorApplyTeamDirection (master, true);
@@ -1979,6 +1996,7 @@ void KPX_DoorNoteClientThink (edict_t *ent)
 			}
 		}
 		else if (m->pull_recheck && m->going_up && level.time <= m->start_time + 0.12f
+			&& (sv_pull_doors && sv_pull_doors->value)
 			&& ent->client->kpx_last_forwardmove < 0)
 		{
 			KPX_DoorApplyTeamDirection (master, true);
@@ -2176,7 +2194,7 @@ void door_go_up (edict_t *self, edict_t *activator)
 				KPX_RotDoorComputeAwayAngles (self, ref_ent, away_ang);
 				VectorNegate (away_ang, tow_ang);
 
-				if (self->activate_flags & ACTIVATE_PULL_OPEN)
+				if ((self->activate_flags & ACTIVATE_PULL_OPEN) && sv_pull_doors && sv_pull_doors->value)
 				{
 					self->activate_flags &= ~ACTIVATE_PULL_OPEN;
 					self->activate_flags |= ACTIVATE_PULLED_THIS_SWING;
@@ -2185,7 +2203,7 @@ void door_go_up (edict_t *self, edict_t *activator)
 				}
 				else
 				{
-					self->activate_flags &= ~ACTIVATE_PULLED_THIS_SWING;
+					self->activate_flags &= ~(ACTIVATE_PULL_OPEN | ACTIVATE_PULLED_THIS_SWING);
 					VectorCopy (away_ang, self->moveinfo.end_angles);
 					pulled = false;
 				}
