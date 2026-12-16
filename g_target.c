@@ -41,7 +41,8 @@ void Use_Target_Speaker (edict_t *ent, edict_t *other, edict_t *activator)
 {
 	int		chan;
 
-	if (level.intermissiontime) return;
+	if (level.intermissiontime)
+		return;
 
 	if (ent->spawnflags & 3)
 	{	// looping sound toggles
@@ -66,7 +67,7 @@ void SP_target_speaker (edict_t *ent)
 {
 	char	buffer[MAX_QPATH];
 
-	if(!st.noise)
+	if (!st.noise)
 	{
 		gi.dprintf("target_speaker with no noise set at %s\n", vtos(ent->s.origin));
 		return;
@@ -285,148 +286,17 @@ Shoots flame when triggered on, does not when triggered off.
 #define FLAME_SPEED			100.0		// increase to make it longer
 #define	FLAME_LIFETIME		0.3
 
-static vec3_t	jmins = {-16, -16,   0};
-static vec3_t	jmaxs = { 16,  16,  24};
-
-void FlameJunc_think__target_flamethrower( edict_t *self )
-{
-	vec3_t	oldorg;
-	trace_t tr;
-
-	VectorCopy( self->s.origin, oldorg );
-
-	// move it
-	VectorMA( self->s.origin, FRAMETIME, self->velocity, self->s.origin );
-
-	tr = gi.trace( oldorg, jmins, jmaxs, self->s.origin, NULL, MASK_SOLID );
-
-	if (tr.fraction < 1)
-	{	// copied from ClipVelocity()
-		#define	STOP_EPSILON	0.1
-
-		float	backoff;
-		float	change;
-		int		i;
-
-		// go through alpha surfaces
-		if (tr.contents & MASK_ALPHA)
-		{
-			vec3_t	start, unitvel;
-			float	maxdist, dist;
-
-			if (tr.startsolid)
-				maxdist = VectorLength( self->velocity ) * FRAMETIME;
-			else
-				maxdist = VectorLength( self->velocity ) * (1 - tr.fraction) * FRAMETIME;
-
-			VectorNormalize2( self->velocity, unitvel );
-
-			VectorCopy( tr.endpos, start );
-			dist = 4;
-			VectorMA( start, dist, unitvel, start );
-			tr.startsolid = 1;		// to get us started
-
-			while ((dist < maxdist) && tr.startsolid && (tr.contents & MASK_ALPHA))
-			{
-				tr = gi.trace ( start, jmins, jmaxs, self->s.origin, NULL, MASK_SOLID );
-
-				dist += 4;
-				VectorMA( start, 4, unitvel, start );
-			}
-
-			if (dist >= maxdist || tr.fraction == 1)
-			{
-				tr.fraction = 1;
-				goto skip_clip;
-			}
-		}
-
-		backoff = DotProduct (self->velocity, tr.plane.normal) * 1.5;	//slide
-
-		for (i=0 ; i<3 ; i++)
-		{
-			change = tr.plane.normal[i]*backoff;
-			self->velocity[i] = self->velocity[i] - change;
-			if (self->velocity[i] > -STOP_EPSILON && self->velocity[i] < STOP_EPSILON)
-				self->velocity[i] = 0;
-		}
-
-		VectorCopy( tr.endpos, self->s.origin );
-		VectorMA( self->s.origin, 4, tr.plane.normal, self->s.origin );
-		VectorNormalize2( self->velocity, self->last_step_pos );
-
-		if (!self->acc)
-		{
-			// slow it down
-			VectorScale( self->velocity, 0.5, self->velocity );
-		}
-
-		self->acc = true;
-
-		if (strstr(tr.surface->name, "wood"))	// spawn some smoke
-		{
-			static vec3_t	last_pos;
-			static float	last_time;
-			vec3_t			sm_pos;
-
-			// so we don't spawn too many sprites over each other
-			if (last_time > (level.time - 0.5))
-			{
-				if (VectorDistance( last_pos, tr.endpos ) < 32)
-					goto skip_smoke;
-			}
-
-			last_time = level.time;
-			VectorCopy( tr.endpos, last_pos );
-
-			VectorMA( tr.endpos, 16, tr.plane.normal, sm_pos );
-			sm_pos[2] -= 12;
-
-			gi.WriteByte (svc_temp_entity);
-			gi.WriteByte (TE_SFXSMOKE);
-			gi.WritePosition (sm_pos);
-			gi.WriteByte (48);
-			gi.WriteByte (0);
-			gi.multicast (tr.endpos, MULTICAST_PVS);
-		}
-
-skip_smoke:;
-
-	}
-
-skip_clip:
-
-	//NAV_DrawLine( self->s.old_origin, self->s.origin );
-
-	// Now do the damage
-	T_RadiusDamage_Fire( self, self->owner, self->dmg, NULL, 128);
-	self->biketime = level.time;
-
-	if (self->timestamp <= level.time)
-	{
-		G_FreeEdict( self );
-		return;
-	}
-
-	self->nextthink = level.time + 0.1;
-}
+void FlameJunc_Think(edict_t *self);
 
 // JOSEPH 22-MAY-99
 void fire_target_flamethrower (edict_t *self, vec3_t start, vec3_t forward, int damage, int kick, int mod)
 {
 	trace_t tr;
-	vec3_t	end, xforward, xright, xup, dir;
 	vec3_t	oldorg;
 	edict_t	*junc;
 
 	static vec3_t	mins = {-2, -2, -4};
 	static vec3_t	maxs = { 2,  2,  4};
-
-	vectoangles (forward, dir);
-	AngleVectors (dir, xforward, xright, xup);
-	VectorMA ( start, (FLAME_SPEED*FLAME_LIFETIME), xforward, end );
-
-	tr = gi.trace (start, mins, maxs, end, self, MASK_SOLID);
 
 	// Spawn a junction
 	junc = G_Spawn();
@@ -444,7 +314,7 @@ void fire_target_flamethrower (edict_t *self, vec3_t start, vec3_t forward, int 
 	VectorMA( junc->s.origin, 1, junc->velocity, junc->s.origin );
 
 	// trace the spawning location
-	tr = gi.trace ( oldorg, jmins, jmaxs, junc->s.origin, self, MASK_SOLID );
+	tr = gi.trace ( oldorg, mins, maxs, junc->s.origin, self, MASK_SOLID | MASK_WATER );
 
 	VectorCopy( tr.endpos, junc->s.origin );
 
@@ -455,8 +325,9 @@ void fire_target_flamethrower (edict_t *self, vec3_t start, vec3_t forward, int 
 
 	junc->timestamp = level.time + FLAME_LIFETIME;
 
-	junc->think = FlameJunc_think__target_flamethrower;
+	junc->think = FlameJunc_Think;
 	junc->dmg  = damage;
+	junc->dmg_radius = 64;
 	junc->nextthink = level.time + 0.1;
 }
 
@@ -485,7 +356,7 @@ void target_flamethrower (edict_t *self)
 			gi.sound(self, CHAN_AUTO, gi.soundindex("weapons/flame_thrower/flame1.wav"), 1, ATTN_NORM, 0);
 
 		self->think = target_flamethrower;
-		self->nextthink = level.time + FRAMETIME;
+		self->nextthink = level.time + 0.1;
 	}
 }
 
@@ -1045,7 +916,7 @@ void target_laser_think (edict_t *self)
 				gi.WriteByte (count);
 				gi.WritePosition (tr.endpos);
 				gi.WriteDir (tr.plane.normal);
-				gi.WriteByte (self->s.skinnum);
+				gi.WriteByte (self->s.skinnum & 0xff);
 				gi.multicast (tr.endpos, MULTICAST_PVS);
 			}
 			break;
@@ -1057,7 +928,7 @@ void target_laser_think (edict_t *self)
 
 	VectorCopy (tr.endpos, self->s.old_origin);
 
-	self->nextthink = level.time + FRAMETIME;
+	self->nextthink = level.time + 0.1;
 }
 
 void target_laser_on (edict_t *self)
@@ -1247,11 +1118,18 @@ speed		How many seconds the ramping will take
 message		two letters; starting lightlevel and ending lightlevel
 */
 
+// updated code from Lazarus mod, adding new CUSTOM and LOOP options
+
+#define LIGHTRAMP_TOGGLE 1
+#define LIGHTRAMP_CUSTOM 2
+#define LIGHTRAMP_LOOP	 4
+#define LIGHTRAMP_ACTIVE 128
+
 void target_lightramp_think (edict_t *self)
 {
 	char	style[2];
 
-	if (self->spawnflags & 2)
+	if (self->spawnflags & LIGHTRAMP_CUSTOM)
 	{
 		int idx = (self->movedir[2] >= 0)
 			? (int)self->movedir[0]
@@ -1275,20 +1153,20 @@ void target_lightramp_think (edict_t *self)
 	style[1] = 0;
 	gi.configstring (KPX_CS_LIGHTS()+self->enemy->style, style);
 
-	if (self->spawnflags & 2)
+	if (self->spawnflags & LIGHTRAMP_CUSTOM)
 	{
 		if (self->movedir[0] > self->movedir[1])
 		{
-			if ((self->spawnflags & 4) && (self->spawnflags & 0x80))
+			if ((self->spawnflags & LIGHTRAMP_LOOP) && (self->spawnflags & LIGHTRAMP_ACTIVE))
 			{
 				self->nextthink = level.time + FRAMETIME;
 				self->movedir[0] = 0;
-				if (self->spawnflags & 1)
+				if (self->spawnflags & LIGHTRAMP_TOGGLE)
 					self->movedir[2] *= -1;
 				return;
 			}
 			self->movedir[0] = 0;
-			if (self->spawnflags & 1)
+			if (self->spawnflags & LIGHTRAMP_TOGGLE)
 				self->movedir[2] *= -1;
 			if (self->count > 0 && --self->count == 0)
 			{
@@ -1309,7 +1187,7 @@ void target_lightramp_think (edict_t *self)
 		}
 		else
 		{
-			if (self->spawnflags & 1)
+			if (self->spawnflags & LIGHTRAMP_TOGGLE)
 			{
 				char	temp;
 
@@ -1318,7 +1196,7 @@ void target_lightramp_think (edict_t *self)
 				self->movedir[1] = temp;
 				self->movedir[2] *= -1;
 			}
-			if ((self->spawnflags & 4) && (self->spawnflags & 0x80))
+			if ((self->spawnflags & LIGHTRAMP_LOOP) && (self->spawnflags & LIGHTRAMP_ACTIVE))
 			{
 				self->timestamp = level.time;
 				self->nextthink = level.time + FRAMETIME;
@@ -1334,16 +1212,16 @@ void target_lightramp_think (edict_t *self)
 
 void target_lightramp_use (edict_t *self, edict_t *other, edict_t *activator)
 {
-	if (self->spawnflags & 4)
+	if (self->spawnflags & LIGHTRAMP_LOOP)
 	{
-		if (self->spawnflags & 0x80)
+		if (self->spawnflags & LIGHTRAMP_ACTIVE)
 		{
-			self->spawnflags &= ~0x80;
+			self->spawnflags &= ~LIGHTRAMP_ACTIVE;	// already on, turn it off
 			if (self->enemy)
 				target_lightramp_think (self);
 			return;
 		}
-		self->spawnflags |= 0x80;
+		self->spawnflags |= LIGHTRAMP_ACTIVE;
 	}
 
 	if (!self->enemy)
@@ -1388,7 +1266,8 @@ void SP_target_lightramp (edict_t *self)
 		return;
 	}
 
-	if (self->spawnflags & 2)
+	// DWH: CUSTOM spawnflag allows custom light switching, speed is ignored
+	if (self->spawnflags & LIGHTRAMP_CUSTOM)
 	{
 		if (!self->message || strlen(self->message) < 2)
 		{
@@ -1410,17 +1289,15 @@ void SP_target_lightramp (edict_t *self)
 		G_FreeEdict (self);
 		return;
 	}
-
 	self->svflags |= SVF_NOCLIENT;
 	self->use = target_lightramp_use;
 	self->think = target_lightramp_think;
-	self->spawnflags &= ~0x80;
 
-	if (self->spawnflags & 2)
+	if (self->spawnflags & LIGHTRAMP_CUSTOM)
 	{
-		self->movedir[0] = 0;
-		self->movedir[1] = (float)(strlen(self->message) - 1);
-		self->movedir[2] = 1.0f;
+		self->movedir[0] = 0;                        // index into message
+		self->movedir[1] = (float)(strlen(self->message) - 1);  // position of last character
+		self->movedir[2] = 1.0f;                     // direction = start->end
 	}
 	else
 	{
@@ -1430,6 +1307,8 @@ void SP_target_lightramp (edict_t *self)
 		self->movedir[1] = self->message[1] - 'a';
 		self->movedir[2] = (self->movedir[1] - self->movedir[0]) / (self->speed / FRAMETIME);
 	}
+
+	self->spawnflags &= ~LIGHTRAMP_ACTIVE;		// not currently on
 }
 
 //==========================================================
@@ -1468,7 +1347,7 @@ void target_earthquake_think (edict_t *self)
 	}
 
 	if (level.time < self->timestamp)
-		self->nextthink = level.time + FRAMETIME;
+		self->nextthink = level.time + 0.1;
 }
 
 void target_earthquake_use (edict_t *self, edict_t *other, edict_t *activator)
@@ -1516,77 +1395,76 @@ property-fields:
 /* jjaf.de timer
  *   use function 1.0.1
  */
-void target_timer_use (edict_t *self, edict_t *other, edict_t *activator)
+void target_timer_use(edict_t *self, edict_t *other, edict_t *activator)
 {
-    int TeamID;
-    int PlayerID;
+	int TeamID;
+	int PlayerID;
 
     if (!self->team)
         return;
 
     TeamID = atoi(self->team);
 
-    // activated by player?
-    if (TeamID >= 0 && TeamID < 10 && activator && activator->client)
-    {
-        PlayerID = (int)(activator - g_edicts - 1);
-        if (PlayerID < 0 || PlayerID >= MAX_CLIENTS)
-            return;
+	// activated by player?
+	if (TeamID >= 0 && TeamID < 10 && activator && activator->client)
+	{
+		PlayerID = (int)(activator - g_edicts - 1);
+		if (PlayerID < 0 || PlayerID >= MAX_CLIENTS)
+			return;
 
-        if (self->spawnflags & 1)
-        // stop
-        {
-            if (timerValue[TeamID][PlayerID] > 0.0f)
-            // was started
-            {
-                gi.bprintf(PRINT_HIGH, "%s stopped timer %i in %.1fs\n", activator->client->pers.netname, TeamID, level.time - timerValue[TeamID][PlayerID]);
-                timerValue[TeamID][PlayerID] = 0.0f;
-            }
-            // was _not_ started
-            else
-            {
-                cprintf(activator, PRINT_HIGH, "you haven't started timer %i yet!\n", TeamID);
-            }
-        }
-        else
-        // start
-        {
-            timerValue[TeamID][PlayerID] = level.time;
-            gi.bprintf(PRINT_HIGH, "%s started timer %i\n", activator->client->pers.netname, TeamID);
-        }
-    }
+		if (self->spawnflags & 1)
+		// stop
+		{
+			if (timerValue[TeamID][PlayerID] > 0.0f)
+			// was started
+			{
+				gi.bprintf(PRINT_HIGH, "%s stopped timer %i in %.1fs\n", activator->client->pers.netname, TeamID, level.time - timerValue[TeamID][PlayerID]);
+				timerValue[TeamID][PlayerID] = 0.0f;
+			}
+			// was _not_ started
+			else
+			{
+				gi.cprintf(activator, PRINT_HIGH, "you haven't started timer %i yet!\n", TeamID);
+			}
+		}
+		else
+		// start
+		{
+			timerValue[TeamID][PlayerID] = level.time;
+			gi.bprintf(PRINT_HIGH, "%s started timer %i\n", activator->client->pers.netname, TeamID);
+		}
+	}
 }
 
 /* jjaf.de timer
  *   spawning function 1.0.1
  */
-void SP_target_timer (edict_t *self)
+void SP_target_timer(edict_t *self)
 {
-    if (dm_modern_entities && !dm_modern_entities->value)
-    {
-        G_FreeEdict (self);
-        return;
-    }
+	if (dm_modern_entities && !dm_modern_entities->value)
+	{
+		G_FreeEdict (self);
+		return;
+	}
 
-    // validity checks: check for required property-fields
-    if (!self->team)
-        gi.dprintf("timer: no team %s at %s\n", self->classname, vtos(self->s.origin));
+	// validity checks: check for required property-fields
+	if (!self->team)
+		gi.dprintf("timer: no team %s at %s\n", self->classname, vtos(self->s.origin));
 
-    if (!self->targetname)
-        gi.dprintf("timer: no targetname %s at %s\n", self->classname, vtos(self->s.origin));
+	if (!self->targetname)
+		gi.dprintf("timer: no targetname %s at %s\n", self->classname, vtos(self->s.origin));
 
-    if (self->team)
-    {
-        int TeamID = atoi(self->team);
-        if (TeamID >= 0 && TeamID < 10)
-            memset(timerValue[TeamID], 0, sizeof(timerValue[TeamID]));
-        else
-            gi.dprintf("timer: id %s out of range at %s\n", self->team, vtos(self->s.origin));
-    }
+	if (self->team)
+	{
+		int TeamID = atoi(self->team);
+		if (TeamID >= 0 && TeamID < 10)
+			memset(timerValue[TeamID], 0, sizeof(timerValue[TeamID]));
+		else
+			gi.dprintf("timer: id %s out of range at %s\n", self->team, vtos(self->s.origin));
+	}
 
-    self->svflags |= SVF_NOCLIENT;  // server-side target only
-    self->use = target_timer_use;   // function to call when triggered
-    self->nextthink = 0;        // no thinking, just triggered
-    self->think = NULL;
+	self->svflags |= SVF_NOCLIENT;  // server-side target only
+	self->use = target_timer_use;   // function to call when triggered
+	self->nextthink = 0;        // no thinking, just triggered
+	self->think = NULL;
 }
-

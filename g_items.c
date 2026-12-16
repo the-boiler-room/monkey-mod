@@ -473,7 +473,7 @@ void Use_Quad (edict_t *ent, gitem_t *item)
 	}
 	else
 	{
-		timeout = 300;
+		timeout = 30 * framerate;
 	}
 
 	if (ent->client->quad_framenum > level.framenum)
@@ -504,7 +504,7 @@ void Use_QuadFire (edict_t *ent, gitem_t *item)
 	}
 	else
 	{
-		timeout = 300;
+		timeout = 30 * framerate;
 	}
 
 	if (ent->client->quadfire_framenum > level.framenum)
@@ -526,9 +526,9 @@ void Use_Breather (edict_t *ent, gitem_t *item)
 	ValidateSelectedItem (ent);
 
 	if (ent->client->breather_framenum > level.framenum)
-		ent->client->breather_framenum += 300;
+		ent->client->breather_framenum += 30 * framerate;
 	else
-		ent->client->breather_framenum = level.framenum + 300;
+		ent->client->breather_framenum = level.framenum + 30 * framerate;
 
 //	gi.sound(ent, CHAN_ITEM, gi.soundindex("items/damage.wav"), 1, ATTN_NORM, 0);
 }
@@ -541,9 +541,9 @@ void Use_Envirosuit (edict_t *ent, gitem_t *item)
 	ValidateSelectedItem (ent);
 
 	if (ent->client->enviro_framenum > level.framenum)
-		ent->client->enviro_framenum += 300;
+		ent->client->enviro_framenum += 30 * framerate;
 	else
-		ent->client->enviro_framenum = level.framenum + 300;
+		ent->client->enviro_framenum = level.framenum + 30 * framerate;
 
 //	gi.sound(ent, CHAN_ITEM, gi.soundindex("items/damage.wav"), 1, ATTN_NORM, 0);
 }
@@ -556,9 +556,9 @@ void	Use_Invulnerability (edict_t *ent, gitem_t *item)
 	ValidateSelectedItem (ent);
 
 	if (ent->client->invincible_framenum > level.framenum)
-		ent->client->invincible_framenum += 300;
+		ent->client->invincible_framenum += 30 * framerate;
 	else
-		ent->client->invincible_framenum = level.framenum + 300;
+		ent->client->invincible_framenum = level.framenum + 30 * framerate;
 
 	// JOSEPH 29-MAR-99 
 	//gi.sound(ent, CHAN_ITEM, gi.soundindex("items/protect.wav"), 1, ATTN_NORM, 0);
@@ -718,7 +718,7 @@ void Drop_Ammo (edict_t *ent, gitem_t *item)
 		item->tag == AMMO_GRENADES &&
 		ent->client->pers.inventory[index] - dropped->count <= 0)
 	{
-		cprintf (ent, PRINT_HIGH, "Can't drop current weapon\n");
+		gi.cprintf (ent, PRINT_HIGH, "Can't drop current weapon\n");
 		G_FreeEdict(dropped);
 		return;
 	}
@@ -735,17 +735,20 @@ qboolean Pickup_Cash (edict_t *ent, edict_t *other)
 	int initial_cash = other->client->pers.currentcash + other->client->pers.bagcash;
 
 	if (!ent->currentcash)
-		cprintf (other, PRINT_HIGH, "Counterfeit money! 0 dollars found\n", ent->currentcash);
+		gi.cprintf (other, PRINT_HIGH, "Counterfeit money! 0 dollars found\n", ent->currentcash);
 
 	if (ent->currentcash > 0)
 	{
-		if (other->client->pers.currentcash==MAX_CASH_PLAYER) return false;
+		if (other->client->pers.currentcash == MAX_CASH_PLAYER)
+			return false;
+
 		other->client->pers.currentcash += ent->currentcash;
+
 		if (other->client->pers.currentcash > MAX_CASH_PLAYER)
 		{
 			edict_t *cash;
 			int over = other->client->pers.currentcash - MAX_CASH_PLAYER;
-			cash = SpawnTheWeapon( other, (bm_cash_models && bm_cash_models->value) ? KPX_CashItemName (over) : "item_cashroll" );
+			cash = Drop_Item(other, FindItemByClassname((bm_cash_models && bm_cash_models->value) ? KPX_CashItemName (over) : "item_cashroll"));
 			cash->currentcash = over;
 			other->client->pers.currentcash = MAX_CASH_PLAYER;
 		}
@@ -753,6 +756,9 @@ qboolean Pickup_Cash (edict_t *ent, edict_t *other)
 	}
 	else	// negative money is bagged money (used in Teamplay)
 	{
+		if (other->client->pers.bagcash == MAX_BAGCASH_PLAYER)
+			return false;
+
 		ent->currentcash = -ent->currentcash;
 		other->client->pers.bagcash += ent->currentcash;
 		if (ent->kpx_bag_team)
@@ -763,11 +769,11 @@ qboolean Pickup_Cash (edict_t *ent, edict_t *other)
 			edict_t *cash;
 			int over = other->client->pers.bagcash - MAX_BAGCASH_PLAYER;
 			if (bm_cash_models && bm_cash_models->value)
-				cash = SpawnTheWeapon( other, KPX_CashItemName (over) );
+				cash = Drop_Item(other, FindItemByClassname(KPX_CashItemName (over)));
 			else if (over > 100)
-				cash = SpawnTheWeapon( other, "item_cashbaglarge" );
+				cash = Drop_Item(other, FindItemByClassname("item_cashbaglarge"));
 			else
-				cash = SpawnTheWeapon( other, "item_cashbagsmall" );
+				cash = Drop_Item(other, FindItemByClassname("item_cashbagsmall"));
 			cash->currentcash = -over;
 			other->client->pers.bagcash = MAX_BAGCASH_PLAYER;
 			// overflow keeps the stolen-bag origin so it can still auto-return
@@ -777,8 +783,7 @@ qboolean Pickup_Cash (edict_t *ent, edict_t *other)
 	}
 
 	// snap, display to client on the HUD how much they picked up
-	if (initial_cash != other->client->pers.currentcash + other->client->pers.bagcash)
-		other->client->ps.stats[STAT_CASH_PICKUP] = (other->client->pers.currentcash + other->client->pers.bagcash - initial_cash);
+	other->client->ps.stats[STAT_CASH_PICKUP] = (other->client->pers.currentcash + other->client->pers.bagcash - initial_cash);
 
 	// flash the screen green
 	other->client->bonus_alpha_color = 2;	
@@ -814,21 +819,19 @@ qboolean Pickup_Pistol_Mods (edict_t *ent, edict_t *other)
 
 	if (ent->count == 1)
 	{
-		if (persist_mod && (other->client->pers.pistol_mods & WEAPON_MOD_ROF))
+		if (other->client->pers.pistol_mods & WEAPON_MOD_ROF)
 			return false;
 		other->client->pers.pistol_mods |= WEAPON_MOD_ROF;
-		//gi.dprintf ("Pistol Mod: Faster ROF\n");
 	}
 	else if (ent->count == 2)
 	{
-		if (persist_mod && (other->client->pers.pistol_mods & WEAPON_MOD_RELOAD))
+		if ((other->client->pers.pistol_mods & WEAPON_MOD_RELOAD) && ((int)(dmflags->value) & DF_WEAPONS_STAY))
 			return false;
 		other->client->pers.pistol_mods |= WEAPON_MOD_RELOAD;
-		//gi.dprintf ("Pistol Mod: Faster Reload\n");
 	}
 	else if (ent->count == 3)
 	{
-		if (persist_mod && (other->client->pers.pistol_mods & WEAPON_MOD_DAMAGE))
+		if (other->client->pers.pistol_mods & WEAPON_MOD_DAMAGE)
 			return false;
 		other->client->pers.pistol_mods |= WEAPON_MOD_DAMAGE;
 		//gi.dprintf ("Pistol Mod: Damage x 2\n");
@@ -836,11 +839,10 @@ qboolean Pickup_Pistol_Mods (edict_t *ent, edict_t *other)
 		// KPX: picking up the mag mod ends spawn protection (anti_spawncamp)
 		if (sv_magmod_drop_invuln && sv_magmod_drop_invuln->value)
 			other->client->invincible_framenum = 0;
-	
 	}
 	else if (ent->count == 4)
 	{
-		if(other->client->pers.pistol_mods>=WEAPON_MOD_COOLING_JACKET)
+		if (other->client->pers.pistol_mods & WEAPON_MOD_COOLING_JACKET)
 			return false;
 		other->client->pers.pistol_mods |= WEAPON_MOD_COOLING_JACKET;
 		other->client->pers.hmg_shots = 30;
@@ -853,27 +855,22 @@ qboolean Pickup_Pistol_Mods (edict_t *ent, edict_t *other)
 
 	if (ent->count <= 3)
 	{
-	if (other->client->pers.weapon == FindItem ("SPistol") || other->client->pers.weapon == FindItem("Pistol"))
-	{
-		other->client->newweapon = other->client->pers.weapon;
-		ChangeWeapon (other);
-	}
+		if (other->client->pers.weapon == FindItem ("SPistol") || other->client->pers.weapon == FindItem("Pistol"))
+			other->client->newweapon = other->client->pers.weapon;
 	}
 	else if (ent->count == 4)
 	{
 		if (other->client->pers.weapon == FindItem ("Heavy machinegun") )
-		{
 			other->client->newweapon = other->client->pers.weapon;
-			ChangeWeapon (other);
-		}
 	}
 
 	// ent->item->pickup_sound = "items/pistolmod1.wav";
 
 	if (!(ent->spawnflags & DROPPED_ITEM) && (deathmatch_value))
 	{
-		// KPX sv_persist_pistol_mods: pistol upgrades stay on the floor when DF_WEAPONS_STAY is on (NOT HMG cooling mod)
-		if (persist_mod && ent->count <= 3)
+		// KPX sv_persist_pistol_mods + upstream realmode weapon-stay magnum mod:
+		// pistol upgrades stay on the floor when DF_WEAPONS_STAY is on (NOT HMG cooling mod)
+		if ((persist_mod && ent->count <= 3) || (ent->count == 3 && dm_realmode->value && ((int)(dmflags->value) & DF_WEAPONS_STAY)))
 			ent->flags |= FL_RESPAWN;
 		else
 			SetRespawn (ent, 30);
@@ -1237,6 +1234,21 @@ void Touch_Item (edict_t *ent, edict_t *other, cplane_t *plane, csurface_t *surf
 			else if (ent->count == 4)
 			{
 				ent->item->icon = "/pics/h_heavymachinegun_cooling.tga";
+
+				if (pickup_sounds && other->last_talk_time < level.time - 1)
+				{
+					static const char *sounds[3] = { "mod_hmg1", "mod_hmg2", "weapon7" };
+					int n;
+					if (other->client->resp.soundplayed & 1)
+						n = 2;
+					else
+						n = rand() & 1;
+					gi.WriteByte(svc_stufftext);
+					gi.WriteString(va("play world/pawnomatic/%s\n", sounds[n]));
+					gi.unicast(other, false);
+					other->client->resp.soundplayed |= 1;
+					other->last_talk_time = level.time;
+				}
 			}
 		}
 		// END JOSEPH
@@ -1436,7 +1448,8 @@ edict_t *Drop_Item (edict_t *ent, gitem_t *item)
 	dropped->s.effects = item->world_model_flags;
 	dropped->s.renderfx = RF_GLOW;
 	// JOSEPH 15-MAR-99	
-	dropped->s.renderfx2 = RF2_NOSHADOW; 	
+	if (!shadows->value)
+		dropped->s.renderfx2 = RF2_NOSHADOW; 	
 	// END JOSEPH
 	VectorSet (dropped->mins, -15, -15, -15);
 	VectorSet (dropped->maxs, 15, 15, 15);
@@ -1466,8 +1479,8 @@ edict_t *Drop_Item (edict_t *ent, gitem_t *item)
 	// JOSEPH 28-APR-99
 	if (!(ent->svflags & SVF_PROP))
 	{
-	VectorScale (forward, 100, dropped->velocity);
-	dropped->velocity[2] = 300;
+		VectorScale (forward, 100, dropped->velocity);
+		dropped->velocity[2] = 300;
 	}
 	else
 	{
@@ -1475,6 +1488,17 @@ edict_t *Drop_Item (edict_t *ent, gitem_t *item)
 		dropped->velocity[2] = 200;		
 	}
 	// END JOSEPH
+
+	if (ent->client && ent->health > 0)
+	{
+		dropped->velocity[0] += ent->velocity[0];
+		dropped->velocity[1] += ent->velocity[1];
+	}
+	dropped->s.angles[YAW] = rand() % 360;
+
+	dropped->watertype = gi.pointcontents (dropped->s.origin);
+	if (dropped->watertype & MASK_WATER)
+		dropped->waterlevel = 1;
 
 	dropped->think = drop_make_touchable;
 	dropped->nextthink = level.time + 1;
@@ -1734,14 +1758,12 @@ void PrecacheItem (gitem_t *it)
 		// RAFAEL
 		// weapon mdx
 		else if (!strcmp (data+len-3, "mdx"))
-		{
 			gi.modelindex (data);
-		}
 		else if (!strcmp(data+len-3, "sp2"))
 			gi.modelindex (data);
 		else if (!strcmp(data+len-3, "wav"))
 			gi.soundindex (data);
-		if (!strcmp(data+len-3, "pcx"))
+		else if (!strcmp(data+len-3, "pcx"))
 			gi.imageindex (data);
 	}
 }
@@ -1800,8 +1822,18 @@ void SpawnItem (edict_t *ent, gitem_t *item)
 			}
 		}
 
+		// instagib mode has no pickups
+		if (dm_realmode->value == 3)
+		{
+			if ((item->flags & IT_WEAPON) || (item->flags & IT_AMMO) || item->pickup == Pickup_Pistol_Mods || item->pickup == Pickup_Pack || item->pickup == Pickup_Armor
+				|| !strcmp(item->classname, "item_health_sm") || !strcmp(item->classname, "item_health_lg") || !strcmp(item->classname, "item_adrenaline"))
+			{
+				G_FreeEdict (ent);
+				return;
+			}
+		}
 		// rocketmode has no weapon/mod pickups and only rocket ammo
-		if (dm_realmode->value == 2)
+		else if (dm_realmode->value == 2)
 		{
 			if ((item->flags & IT_WEAPON) || item->pickup == Pickup_Pistol_Mods || item->pickup == Pickup_Pack)
 			{
@@ -1880,7 +1912,8 @@ void SpawnItem (edict_t *ent, gitem_t *item)
 	ent->think = droptofloor;
 	ent->s.effects = item->world_model_flags;
 	ent->s.renderfx = RF_GLOW;
-	ent->s.renderfx2 = RF2_NOSHADOW; 
+	if (!shadows->value || (ent->model && Q_stricmp(item->pickup_name, "Pistol_Mods")))
+		ent->s.renderfx2 = RF2_NOSHADOW; 
 	// END JOSEPH
 	
 	if (ent->model)
@@ -2144,7 +2177,7 @@ model="models/weapons/silencer_mdx/pistol.mdx"
 		"misc/w_pkup.wav",
 		// note to Jason 
 		// we need a pistol pickup icon
-		"models/weapons/silencer_mdx/pistol.mdx", EF_REFL,
+		"models/pu_icon/silencer/tris.md2", EF_REFL,
 		"models/weapons/silencer_mdx/pistol.mdx",
 /* icon */		"/pics/h_silencer.tga",
 /* pickup */	"SPistol",
@@ -2272,7 +2305,7 @@ model="models/weapons/g_rocket_launcher/tris.md2"
 		IT_WEAPON|IT_STAY_COOP,
 		NULL,
 		0,
-/* precache */ "models/props/glass/glass2.md2"
+/* precache */ ""
 	},
 // END JOSEPH
 

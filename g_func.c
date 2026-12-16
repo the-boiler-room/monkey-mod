@@ -143,6 +143,10 @@ drop_node:
 
 void Move_Final (edict_t *ent)
 {
+	// correct for rounding in SV_Push
+	VectorSubtract(ent->cast_info.saved_goal, ent->s.origin, ent->moveinfo.dir);
+	ent->moveinfo.remaining_distance = VectorNormalize (ent->moveinfo.dir);
+
 	if (ent->moveinfo.remaining_distance == 0)
 	{
 		Move_Done (ent);
@@ -175,6 +179,9 @@ void Think_AccelMove (edict_t *ent);
 
 void Move_Calc (edict_t *ent, vec3_t dest, void(*func)(edict_t*))
 {
+	// retain destination for final move correction
+	VectorCopy(dest, ent->cast_info.saved_goal);
+
 	VectorClear (ent->velocity);
 	VectorSubtract (dest, ent->s.origin, ent->moveinfo.dir);
 	ent->moveinfo.remaining_distance = VectorNormalize (ent->moveinfo.dir);
@@ -409,7 +416,7 @@ void Think_AccelMove (edict_t *ent)
 	}
 
 	VectorScale (ent->moveinfo.dir, ent->moveinfo.current_speed*10, ent->velocity);
-	ent->nextthink = level.time + FRAMETIME;
+	ent->nextthink = level.time + 0.1;
 	ent->think = Think_AccelMove;
 }
 
@@ -472,7 +479,7 @@ void plat_blocked (edict_t *self, edict_t *other)
 		// give it a chance to go away on it's own terms (like gibs)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, 100000, 1, 0, MOD_CRUSH);
 		// if it's still there, nuke it
-		if (other)
+		if (other->inuse)
 			BecomeExplosion1 (other);
 		return;
 	}
@@ -1226,8 +1233,10 @@ typedef struct
 	qboolean	suppress_end;
 	qboolean	going_up;
 	qboolean	is_rot;
+	qboolean	is_bidir;
 	qboolean	seen_hold;
 	qboolean	pull_recheck;
+	qboolean	pulled;
 	edict_t		*opener;
 	float		start_time;
 	float		total_dist;
@@ -1236,6 +1245,8 @@ typedef struct
 	float		normal_decel;
 	int			sound_start;
 	int			sound_middle;
+	vec3_t		away_angles;
+	vec3_t		toward_angles;
 } kpx_door_mod_t;
 
 static kpx_door_mod_t	kpx_door_mods[KPX_MAX_DOOR_MODS];
@@ -1245,6 +1256,95 @@ static qboolean KPX_ClientHoldingActivate (edict_t *ent)
 	if (!ent || !ent->inuse || !ent->client || ent->health <= 0 || ent->deadflag)
 		return false;
 	return ((ent->client->buttons & BUTTON_ACTIVATE) || ent->client->kpx_activate_held) ? true : false;
+}
+
+static edict_t *KPX_DoorMaster (edict_t *door)
+{
+	if (!door)
+		return NULL;
+	return ((door->flags & FL_TEAMSLAVE) && door->teammaster) ? door->teammaster : door;
+}
+
+/* Exact SV_Push rotation transform (matches MOVETYPE_PUSH across Z/X/Y axes) */
+static void KPX_RotateByAngles (const vec3_t in, const vec3_t angles, vec3_t out)
+{
+	vec3_t	neg, fwd, rt, up;
+
+	VectorSubtract (vec3_origin, angles, neg);
+	AngleVectors (neg, fwd, rt, up);
+	out[0] = DotProduct (in, fwd);
+	out[1] = -DotProduct (in, rt);
+	out[2] = DotProduct (in, up);
+}
+
+/* Closed-door local lever arm from hinge (s.origin) to leaf center; mins/maxs never rotate */
+static void KPX_RotDoorClosedLever (const edict_t *door, vec3_t r_out)
+{
+	VectorAdd (door->mins, door->maxs, r_out);
+	VectorScale (r_out, 0.5f, r_out);
+	if (VectorLength (r_out) < 1.0f)
+	{
+		vec3_t center;
+		VectorAdd (door->absmin, door->absmax, center);
+		VectorScale (center, 0.5f, center);
+		VectorSubtract (center, door->s.origin, r_out);
+	}
+}
+
+/* Unit swing direction of door's closed leaf when rotating from start_angles toward target_end */
+static qboolean KPX_RotDoorSwingUnit (const edict_t *door, const vec3_t target_end, vec3_t swing_out)
+{
+	vec3_t	r, delta, small_d, r1;
+	float	dlen, slen;
+
+	KPX_RotDoorClosedLever (door, r);
+	if (VectorLength (r) < 1.0f)
+	{
+		VectorClear (swing_out);
+		return false;
+	}
+
+	VectorSubtract (target_end, door->moveinfo.start_angles, delta);
+	dlen = VectorLength (delta);
+	if (dlen < 1.0f)
+	{
+		VectorClear (swing_out);
+		return false;
+	}
+
+	VectorScale (delta, 5.0f / dlen, small_d);
+	KPX_RotateByAngles (r, small_d, r1);
+	VectorSubtract (r1, r, swing_out);
+	slen = VectorNormalize (swing_out);
+	return (slen >= 0.001f) ? true : false;
+}
+
+/* Compute exact end_angles that swings a bidirectional rotating door AWAY from activator's side of the door plane */
+static void KPX_RotDoorComputeAwayAngles (const edict_t *door, const edict_t *activator, vec3_t out_away)
+{
+	vec3_t	r, closed_center, to_door, swing_v;
+	float	away_dot;
+
+	VectorCopy (door->moveinfo.end_angles, out_away);
+	if (!activator)
+		return;
+	if (!KPX_RotDoorSwingUnit (door, out_away, swing_v))
+		return;
+
+	KPX_RotDoorClosedLever (door, r);
+	VectorAdd (door->s.origin, r, closed_center);
+	VectorSubtract (closed_center, activator->s.origin, to_door);
+	away_dot = DotProduct (swing_v, to_door);
+
+	if (fabs (away_dot) < 2.0f && activator->client)
+	{
+		vec3_t fwd;
+		AngleVectors (activator->client->v_angle, fwd, NULL, NULL);
+		away_dot = DotProduct (swing_v, fwd);
+	}
+
+	if (away_dot < 0.0f)
+		VectorNegate (out_away, out_away);
 }
 
 static kpx_door_mod_t *KPX_DoorFindMod (edict_t *door)
@@ -1368,7 +1468,33 @@ static void KPX_DoorStealthDone (edict_t *self)
 		self->moveinfo.endfunc (self);
 }
 
-static void KPX_DoorReleaseStealth (edict_t *master, float master_frac)
+static void KPX_DoorStealthThink (edict_t *self);
+
+static float KPX_DoorProgressFrac (edict_t *door, const kpx_door_mod_t *m)
+{
+	vec3_t	delta;
+	float	rem, frac;
+
+	if (!door || !m || m->total_dist <= 0.01f)
+		return 1.0f;
+	if (m->is_rot)
+	{
+		vec_t *goal = m->going_up ? door->moveinfo.end_angles : door->moveinfo.start_angles;
+		VectorSubtract (goal, door->s.angles, delta);
+	}
+	else
+	{
+		vec_t *goal = m->going_up ? door->moveinfo.end_origin : door->moveinfo.start_origin;
+		VectorSubtract (goal, door->s.origin, delta);
+	}
+	rem = VectorLength (delta);
+	frac = 1.0f - rem / m->total_dist;
+	if (frac < 0.0f) frac = 0.0f;
+	else if (frac > 1.0f) frac = 1.0f;
+	return frac;
+}
+
+static void KPX_DoorReleaseStealth (edict_t *master)
 {
 	kpx_door_mod_t	*mm;
 	edict_t			*ent;
@@ -1381,9 +1507,8 @@ static void KPX_DoorReleaseStealth (edict_t *master, float master_frac)
 	mm = KPX_DoorFindMod (master);
 	if (mm)
 	{
+		float master_frac = KPX_DoorProgressFrac (master, mm);
 		float normal_dur = (mm->normal_speed > 0.01f) ? (mm->total_dist / mm->normal_speed) : 0.0f;
-		if (master_frac < 0.0f) master_frac = 0.0f;
-		else if (master_frac > 1.0f) master_frac = 1.0f;
 		offset_ms = (int)(master_frac * normal_dur * 1000.0f + 0.5f);
 		sound_start = mm->sound_start;
 		sound_middle = mm->sound_middle;
@@ -1409,6 +1534,7 @@ static void KPX_DoorReleaseStealth (edict_t *master, float master_frac)
 
 		if (is_rot)
 		{
+			ent->moveinfo.endfunc = going_up ? door_hit_top : door_hit_bottom;
 			AngleMove_Begin (ent);
 		}
 		else
@@ -1428,28 +1554,100 @@ static void KPX_DoorReleaseStealth (edict_t *master, float master_frac)
 	}
 }
 
-static void KPX_DoorFlipPullIfEarly (edict_t *master)
+static void KPX_DoorApplyTeamDirection (edict_t *master, qboolean want_pull)
 {
 	edict_t *ent;
 
 	for (ent = master; ent; ent = ent->teamchain)
 	{
 		kpx_door_mod_t	*m = KPX_DoorFindMod (ent);
-		vec3_t			delta;
+		vec3_t			delta, span;
 		float			rem, stealth_spd;
 
-		if (!m || !m->stealth || !m->is_rot || !m->going_up || !m->pull_recheck)
+		if (!m || !m->is_rot || !m->is_bidir)
 			continue;
+
+		m->pulled = want_pull;
 		m->pull_recheck = false;
-		if (ent->style != 0 || (ent->spawnflags & DOOR_START_OPEN))
-			continue;
-		VectorNegate (ent->moveinfo.end_angles, ent->moveinfo.end_angles);
-		ent->activate_flags |= ACTIVATE_PULLED_THIS_SWING;
-		VectorSubtract (ent->moveinfo.end_angles, ent->s.angles, delta);
-		rem = VectorLength (delta);
-		stealth_spd = m->normal_speed * 0.25f;
-		if (rem > 0.01f && stealth_spd > 0.01f)
-			VectorScale (delta, stealth_spd / rem, ent->avelocity);
+		m->going_up = true;
+		ent->moveinfo.state = STATE_UP;
+		ent->moveinfo.endfunc = door_hit_top;
+
+		if (want_pull)
+		{
+			VectorCopy (m->toward_angles, ent->moveinfo.end_angles);
+			ent->activate_flags |= ACTIVATE_PULLED_THIS_SWING;
+		}
+		else
+		{
+			VectorCopy (m->away_angles, ent->moveinfo.end_angles);
+			ent->activate_flags &= ~ACTIVATE_PULLED_THIS_SWING;
+		}
+
+		VectorSubtract (ent->moveinfo.end_angles, ent->moveinfo.start_angles, span);
+		m->total_dist = VectorLength (span);
+
+		if (m->stealth)
+		{
+			VectorSubtract (ent->moveinfo.end_angles, ent->s.angles, delta);
+			rem = VectorLength (delta);
+			stealth_spd = m->normal_speed * 0.25f;
+			if (stealth_spd < 1.0f)
+				stealth_spd = 1.0f;
+
+			if (rem <= stealth_spd * FRAMETIME * 1.05f)
+			{
+				VectorScale (delta, 1.0f / FRAMETIME, ent->avelocity);
+				ent->think = KPX_DoorStealthDone;
+				ent->nextthink = level.time + FRAMETIME;
+			}
+			else
+			{
+				VectorScale (delta, stealth_spd / rem, ent->avelocity);
+				ent->think = KPX_DoorStealthThink;
+				ent->nextthink = level.time + FRAMETIME;
+			}
+		}
+		else if (ent->avelocity[0] || ent->avelocity[1] || ent->avelocity[2])
+		{
+			AngleMove_Begin (ent);
+		}
+	}
+}
+
+static void KPX_DoorStealthCheckReverse (edict_t *master)
+{
+	kpx_door_mod_t	*mm;
+	int				fm;
+	qboolean		want_pull;
+
+	if (!master || !sv_pull_doors || !sv_pull_doors->value)
+		return;
+	mm = KPX_DoorFindMod (master);
+	if (!mm || !mm->active || !mm->stealth || !mm->is_rot || !mm->is_bidir)
+		return;
+	if (!mm->opener || !KPX_ClientHoldingActivate (mm->opener))
+		return;
+
+	fm = mm->opener->client->kpx_last_forwardmove;
+	if (fm == 0)
+		return;
+	want_pull = (fm < 0) ? true : false;
+
+	if (mm->going_up)
+	{
+		if (want_pull != mm->pulled)
+			KPX_DoorApplyTeamDirection (master, want_pull);
+	}
+	else
+	{
+		float away_proj = DotProduct (master->s.angles, mm->away_angles);
+		float tow_proj = DotProduct (master->s.angles, mm->toward_angles);
+
+		if (away_proj > 1.0f && !want_pull)
+			KPX_DoorApplyTeamDirection (master, false);
+		else if (tow_proj > 1.0f && want_pull)
+			KPX_DoorApplyTeamDirection (master, true);
 	}
 }
 
@@ -1458,13 +1656,49 @@ static void KPX_DoorStealthThink (edict_t *self)
 	kpx_door_mod_t	*m = KPX_DoorFindMod (self);
 	edict_t			*master;
 	vec3_t			delta;
-	float			rem, frac, stealth_spd;
+	float			rem, stealth_spd;
 	qboolean		still_held, should_release;
 
 	if (!m || !m->stealth)
 		return;
 
-	master = ((self->flags & FL_TEAMSLAVE) && self->teammaster) ? self->teammaster : self;
+	master = KPX_DoorMaster (self);
+
+	still_held = KPX_ClientHoldingActivate (m->opener);
+	if (still_held)
+	{
+		edict_t *e;
+		for (e = master; e; e = e->teamchain)
+		{
+			kpx_door_mod_t *em = KPX_DoorFindMod (e);
+			if (em && em->stealth)
+				em->seen_hold = true;
+		}
+	}
+
+	/* Early same-frame pull-open catch (even on quick tap) and mid-swing reversal while held */
+	if (m->pull_recheck && m->going_up && level.time <= m->start_time + 0.12f
+		&& m->opener && m->opener->inuse && m->opener->client
+		&& m->opener->client->kpx_last_forwardmove < 0)
+	{
+		KPX_DoorApplyTeamDirection (master, true);
+	}
+	else if (still_held && self == master)
+	{
+		KPX_DoorStealthCheckReverse (master);
+	}
+
+	/* Re-fetch in case team direction reversed */
+	m = KPX_DoorFindMod (self);
+	if (!m || !m->stealth)
+		return;
+
+	should_release = (!still_held && (m->seen_hold || level.time >= m->start_time + 0.12f));
+	if (should_release)
+	{
+		KPX_DoorReleaseStealth (master);
+		return;
+	}
 
 	if (m->is_rot)
 	{
@@ -1477,31 +1711,6 @@ static void KPX_DoorStealthThink (edict_t *self)
 		VectorSubtract (goal, self->s.origin, delta);
 	}
 	rem = VectorLength (delta);
-	frac = (m->total_dist > 0.01f) ? (1.0f - rem / m->total_dist) : 1.0f;
-	if (frac < 0.0f) frac = 0.0f;
-	else if (frac > 1.0f) frac = 1.0f;
-
-	if (m->pull_recheck && m->going_up && level.time <= m->start_time + 0.12f && frac < 0.04f
-		&& m->opener && m->opener->inuse && m->opener->client && m->opener->client->kpx_last_forwardmove < 0)
-	{
-		KPX_DoorFlipPullIfEarly (master);
-		VectorSubtract (self->moveinfo.end_angles, self->s.angles, delta);
-		rem = VectorLength (delta);
-		frac = (m->total_dist > 0.01f) ? (1.0f - rem / m->total_dist) : 1.0f;
-		if (frac < 0.0f) frac = 0.0f;
-		else if (frac > 1.0f) frac = 1.0f;
-	}
-
-	still_held = KPX_ClientHoldingActivate (m->opener);
-	if (still_held)
-		m->seen_hold = true;
-	should_release = (!still_held && (m->seen_hold || level.time >= m->start_time + 0.12f));
-
-	if (should_release)
-	{
-		KPX_DoorReleaseStealth (master, frac);
-		return;
-	}
 
 	stealth_spd = m->normal_speed * 0.25f;
 	if (stealth_spd < 1.0f)
@@ -1527,25 +1736,31 @@ static void KPX_DoorStealthThink (edict_t *self)
 }
 
 static void KPX_DoorStartStealth (edict_t *self, edict_t *opener, qboolean is_rot, qboolean going_up,
-	int sound_start, int sound_middle)
+	int sound_start, int sound_middle, qboolean is_bidir, qboolean pulled,
+	const vec3_t away_angles, const vec3_t toward_angles)
 {
 	kpx_door_mod_t	*m = KPX_DoorAllocMod (self);
-	vec3_t			delta;
-	float			total_dist, stealth_spd;
+	vec3_t			delta, span;
+	float			rem, total_dist, stealth_spd;
 
 	if (is_rot)
 	{
 		vec_t *goal = going_up ? self->moveinfo.end_angles : self->moveinfo.start_angles;
 		VectorSubtract (goal, self->s.angles, delta);
+		VectorSubtract (self->moveinfo.end_angles, self->moveinfo.start_angles, span);
 	}
 	else
 	{
 		vec_t *goal = going_up ? self->moveinfo.end_origin : self->moveinfo.start_origin;
 		VectorSubtract (goal, self->s.origin, delta);
+		VectorSubtract (self->moveinfo.end_origin, self->moveinfo.start_origin, span);
 	}
-	total_dist = VectorLength (delta);
+	rem = VectorLength (delta);
+	total_dist = VectorLength (span);
+	if (total_dist < 0.01f)
+		total_dist = rem;
 
-	if (!m || total_dist < 0.01f)
+	if (!m || rem < 0.01f)
 	{
 		if (is_rot)
 			AngleMove_Calc (self, going_up ? door_hit_top : door_hit_bottom);
@@ -1559,18 +1774,23 @@ static void KPX_DoorStartStealth (edict_t *self, edict_t *opener, qboolean is_ro
 	m->suppress_end = true;
 	m->going_up = going_up;
 	m->is_rot = is_rot;
+	m->is_bidir = is_bidir;
+	m->pulled = pulled;
 	m->opener = opener;
 	m->start_time = level.time;
 	m->seen_hold = KPX_ClientHoldingActivate (opener);
-	m->pull_recheck = (sv_pull_doors && sv_pull_doors->value && is_rot && going_up
-		&& self->style == 0 && !(self->spawnflags & DOOR_START_OPEN)
-		&& !(self->activate_flags & ACTIVATE_PULLED_THIS_SWING)) ? true : false;
+	m->pull_recheck = (sv_pull_doors && sv_pull_doors->value && is_rot && is_bidir && going_up && !pulled) ? true : false;
 	m->total_dist = total_dist;
 	m->normal_speed = self->moveinfo.speed;
 	m->normal_accel = self->moveinfo.accel;
 	m->normal_decel = self->moveinfo.decel;
 	m->sound_start = sound_start;
 	m->sound_middle = sound_middle;
+	if (is_bidir && away_angles && toward_angles)
+	{
+		VectorCopy (away_angles, m->away_angles);
+		VectorCopy (toward_angles, m->toward_angles);
+	}
 
 	self->moveinfo.endfunc = going_up ? door_hit_top : door_hit_bottom;
 	stealth_spd = m->normal_speed * 0.25f;
@@ -1578,37 +1798,190 @@ static void KPX_DoorStartStealth (edict_t *self, edict_t *opener, qboolean is_ro
 		stealth_spd = 1.0f;
 
 	if (is_rot)
-		VectorScale (delta, stealth_spd / total_dist, self->avelocity);
+		VectorScale (delta, stealth_spd / rem, self->avelocity);
 	else
-		VectorScale (delta, stealth_spd / total_dist, self->velocity);
+		VectorScale (delta, stealth_spd / rem, self->velocity);
 	self->think = KPX_DoorStealthThink;
 	self->nextthink = level.time + FRAMETIME;
 }
 
+static void KPX_DoorTrackNonStealthPull (edict_t *self, edict_t *opener,
+	const vec3_t away_angles, const vec3_t toward_angles)
+{
+	kpx_door_mod_t *m = KPX_DoorAllocMod (self);
+
+	if (!m)
+		return;
+	m->stealth = false;
+	m->suppress_end = false;
+	m->going_up = true;
+	m->is_rot = true;
+	m->is_bidir = true;
+	m->pulled = false;
+	m->opener = opener;
+	m->start_time = level.time;
+	m->pull_recheck = true;
+	m->normal_speed = self->moveinfo.speed;
+	m->normal_accel = self->moveinfo.accel;
+	m->normal_decel = self->moveinfo.decel;
+	VectorCopy (away_angles, m->away_angles);
+	VectorCopy (toward_angles, m->toward_angles);
+}
+
+qboolean KPX_DoorGrabMidSwing (edict_t *door, edict_t *opener)
+{
+	edict_t			*master, *ent;
+	kpx_door_mod_t	*mm;
+	qboolean		want_stealth;
+	int				fm;
+
+	if (!door || !door->inuse || !opener || !opener->client)
+		return false;
+	master = KPX_DoorMaster (door);
+	if (!master || !master->inuse || master->key != 0)
+		return false;
+	if (master->moveinfo.state != STATE_UP && master->moveinfo.state != STATE_DOWN)
+		return false;
+
+	want_stealth = (sv_stealth_doors && sv_stealth_doors->value) ? true : false;
+	if (!want_stealth && !(sv_pull_doors && sv_pull_doors->value && master->classname && strcmp (master->classname, "func_door_rotating") == 0))
+		return false;
+
+	mm = KPX_DoorFindMod (master);
+	if (mm && mm->stealth && mm->opener == opener)
+	{
+		KPX_DoorStealthCheckReverse (master);
+		return true;
+	}
+
+	fm = opener->client->kpx_last_forwardmove;
+	for (ent = master; ent; ent = ent->teamchain)
+	{
+		qboolean	is_door = (ent->classname && strcmp (ent->classname, "func_door") == 0);
+		qboolean	is_rot = (ent->classname && strcmp (ent->classname, "func_door_rotating") == 0);
+		qboolean	is_bidir;
+		qboolean	going_up;
+		qboolean	pulled = false;
+		vec3_t		away_ang, tow_ang;
+		int			snd_start, snd_mid;
+
+		if (!is_door && !is_rot)
+			continue;
+
+		KPX_DoorRestoreSpeed (ent);
+		is_bidir = (is_rot && ent->style == 0 && !(ent->spawnflags & DOOR_START_OPEN)) ? true : false;
+		going_up = (ent->moveinfo.state == STATE_UP) ? true : false;
+		VectorClear (away_ang);
+		VectorClear (tow_ang);
+
+		if (is_bidir)
+		{
+			KPX_RotDoorComputeAwayAngles (ent, opener, away_ang);
+			VectorNegate (away_ang, tow_ang);
+			if (sv_pull_doors && sv_pull_doors->value && fm != 0)
+			{
+				pulled = (fm < 0) ? true : false;
+				going_up = true;
+				ent->moveinfo.state = STATE_UP;
+				if (pulled)
+				{
+					VectorCopy (tow_ang, ent->moveinfo.end_angles);
+					ent->activate_flags |= ACTIVATE_PULLED_THIS_SWING;
+				}
+				else
+				{
+					VectorCopy (away_ang, ent->moveinfo.end_angles);
+					ent->activate_flags &= ~ACTIVATE_PULLED_THIS_SWING;
+				}
+			}
+			else
+			{
+				pulled = (DotProduct (ent->moveinfo.end_angles, tow_ang) > 0.0f) ? true : false;
+			}
+		}
+
+		ent->target_ent = opener;
+		snd_start = going_up ? ent->moveinfo.sound_start
+			: (ent->moveinfo.sound_start2 ? ent->moveinfo.sound_start2 : ent->moveinfo.sound_start);
+		snd_mid = going_up ? ent->moveinfo.sound_middle
+			: (ent->moveinfo.sound_middle2 ? ent->moveinfo.sound_middle2 : ent->moveinfo.sound_middle);
+
+		if (want_stealth)
+		{
+			ent->s.sound = 0;
+			KPX_DoorStartStealth (ent, opener, is_rot, going_up, snd_start, snd_mid,
+				is_bidir, pulled, away_ang, tow_ang);
+		}
+		else if (is_bidir)
+		{
+			ent->moveinfo.endfunc = going_up ? door_hit_top : door_hit_bottom;
+			AngleMove_Begin (ent);
+		}
+	}
+	return true;
+}
+
 void KPX_DoorNoteClientThink (edict_t *ent)
 {
-	int i;
+	int			i;
+	qboolean	holding;
 
 	if (!ent || !ent->client)
 		return;
+	holding = KPX_ClientHoldingActivate (ent);
+
 	for (i = 0; i < KPX_MAX_DOOR_MODS; i++)
 	{
-		kpx_door_mod_t *m = &kpx_door_mods[i];
-		if (!m->active || !m->stealth || m->opener != ent)
+		kpx_door_mod_t	*m = &kpx_door_mods[i];
+		edict_t			*master;
+
+		if (!m->active || m->opener != ent)
 			continue;
 		if (!m->door || !m->door->inuse)
 		{
 			memset (m, 0, sizeof(*m));
 			continue;
 		}
-		if (KPX_ClientHoldingActivate (ent))
-			m->seen_hold = true;
-		if (m->pull_recheck && m->going_up && level.time <= m->start_time + 0.12f
+
+		master = KPX_DoorMaster (m->door);
+		if (m->door != master && KPX_DoorFindMod (master))
+			continue;
+
+		if (m->stealth)
+		{
+			if (holding)
+			{
+				edict_t *e;
+				for (e = master; e; e = e->teamchain)
+				{
+					kpx_door_mod_t *em = KPX_DoorFindMod (e);
+					if (em && em->stealth)
+						em->seen_hold = true;
+				}
+				if (m->pull_recheck && m->going_up && level.time <= m->start_time + 0.12f
+					&& ent->client->kpx_last_forwardmove < 0)
+				{
+					KPX_DoorApplyTeamDirection (master, true);
+				}
+				else
+				{
+					KPX_DoorStealthCheckReverse (master);
+				}
+			}
+			else if (m->seen_hold || level.time >= m->start_time + 0.12f)
+			{
+				if (m->pull_recheck && m->going_up && level.time <= m->start_time + 0.12f
+					&& ent->client->kpx_last_forwardmove < 0)
+				{
+					KPX_DoorApplyTeamDirection (master, true);
+				}
+				KPX_DoorReleaseStealth (master);
+			}
+		}
+		else if (m->pull_recheck && m->going_up && level.time <= m->start_time + 0.12f
 			&& ent->client->kpx_last_forwardmove < 0)
 		{
-			edict_t *master = ((m->door->flags & FL_TEAMSLAVE) && m->door->teammaster)
-				? m->door->teammaster : m->door;
-			KPX_DoorFlipPullIfEarly (master);
+			KPX_DoorApplyTeamDirection (master, true);
 		}
 	}
 }
@@ -1622,7 +1995,7 @@ void KPX_DoorClearOpener (edict_t *ent)
 	for (i = 0; i < KPX_MAX_DOOR_MODS; i++)
 	{
 		kpx_door_mod_t *m = &kpx_door_mods[i];
-		if (m->active && m->stealth && m->opener == ent)
+		if (m->active && m->opener == ent)
 		{
 			m->opener = NULL;
 			m->seen_hold = true;
@@ -1713,7 +2086,17 @@ void door_go_down (edict_t *self)
 	self->moveinfo.state = STATE_DOWN;
 	if (stealth)
 	{
-		KPX_DoorStartStealth (self, self->target_ent, is_rot, false, snd_start, snd_mid);
+		qboolean is_bidir = (is_rot && self->style == 0 && !(self->spawnflags & DOOR_START_OPEN)) ? true : false;
+		vec3_t away_ang, tow_ang;
+		VectorClear (away_ang);
+		VectorClear (tow_ang);
+		if (is_bidir && self->target_ent)
+		{
+			KPX_RotDoorComputeAwayAngles (self, self->target_ent, away_ang);
+			VectorNegate (away_ang, tow_ang);
+		}
+		KPX_DoorStartStealth (self, self->target_ent, is_rot, false, snd_start, snd_mid,
+			is_bidir, false, away_ang, tow_ang);
 	}
 	else if (is_door)
 		Move_Calc (self, self->moveinfo.start_origin, door_hit_bottom);
@@ -1770,78 +2153,58 @@ void door_go_up (edict_t *self, edict_t *activator)
 	if (is_door)
 	{
 		if (stealth)
-			KPX_DoorStartStealth (self, activator, false, true, self->moveinfo.sound_start, self->moveinfo.sound_middle);
+			KPX_DoorStartStealth (self, activator, false, true, self->moveinfo.sound_start, self->moveinfo.sound_middle,
+				false, false, NULL, NULL);
 		else
 			Move_Calc (self, self->moveinfo.end_origin, door_hit_top);
 	}
 	else if (is_rot)
 	{
+		qboolean	is_bidir = (self->style == 0 && !(self->spawnflags & DOOR_START_OPEN)) ? true : false;
+		qboolean	pulled = false;
+		vec3_t		away_ang, tow_ang;
+
+		VectorClear (away_ang);
+		VectorClear (tow_ang);
 
 		if (!self->avelocity[0] && !self->avelocity[1] && !self->avelocity[2])
 		{
-			// Ridah, rotate away from the player
-			if (self->target_ent && !self->style)
+			edict_t *ref_ent = activator ? activator : self->target_ent;
+			if (ref_ent && is_bidir)
 			{
-				static vec3_t	mins = {-12, -12, -4};
-				static vec3_t	maxs = { 12,  12,  4};
-				float	yaw;
-				vec3_t	pos;
-//				vec3_t	vec;
-				trace_t	tr;
-//				float	fraction;
-
-//gi.dprintf("yo\n");
-
-				// first, trace the self->target_ent towards the door
-				VectorAdd( self->absmin, self->absmax, pos );
-				VectorScale( pos, 0.5, pos );
-
-//				AngleVectors( self->target_ent->s.angles, vec, NULL, NULL );
-//				VectorMA( self->target_ent->s.origin, 128, vec, pos );
-
-				tr = gi.trace( self->target_ent->s.origin, mins, maxs, pos, self->target_ent, CONTENTS_SOLID );
-
-//				fraction = tr.fraction;
-
-//NAV_DrawLine( self->target_ent->s.origin, tr.endpos );
-
-				for (yaw=0.02; yaw<0.1; yaw += 0.02)
-				{
-					// try rotating it, see if we hit the activator
-					VectorScale (self->moveinfo.end_angles, yaw, self->s.angles);
-					gi.linkentity(self);
-
-//					tr = gi.trace( self->target_ent->s.origin, mins, maxs, pos, self->target_ent, CONTENTS_SOLID );
-
-					if ( !ValidBoxAtLoc(tr.endpos, mins, maxs, self->target_ent, CONTENTS_SOLID) )
-//					if ( tr.fraction < fraction )
-					{
-						VectorNegate (self->moveinfo.end_angles, self->moveinfo.end_angles);
-						break;
-					}
-				}
-
-				// move it back
-				VectorClear (self->s.angles);
-				gi.linkentity(self);
+				/* Exact geometric door-plane side check: works identically on single doors AND teamed double-doors */
+				KPX_RotDoorComputeAwayAngles (self, ref_ent, away_ang);
+				VectorNegate (away_ang, tow_ang);
 
 				if (self->activate_flags & ACTIVATE_PULL_OPEN)
 				{
 					self->activate_flags &= ~ACTIVATE_PULL_OPEN;
 					self->activate_flags |= ACTIVATE_PULLED_THIS_SWING;
-					VectorNegate (self->moveinfo.end_angles, self->moveinfo.end_angles);
+					VectorCopy (tow_ang, self->moveinfo.end_angles);
+					pulled = true;
 				}
 				else
 				{
 					self->activate_flags &= ~ACTIVATE_PULLED_THIS_SWING;
+					VectorCopy (away_ang, self->moveinfo.end_angles);
+					pulled = false;
 				}
+			}
+			else
+			{
+				self->activate_flags &= ~(ACTIVATE_PULL_OPEN | ACTIVATE_PULLED_THIS_SWING);
 			}
 		}
 
 		if (stealth)
-			KPX_DoorStartStealth (self, activator, true, true, self->moveinfo.sound_start, self->moveinfo.sound_middle);
+			KPX_DoorStartStealth (self, activator, true, true, self->moveinfo.sound_start, self->moveinfo.sound_middle,
+				is_bidir, pulled, away_ang, tow_ang);
 		else
+		{
+			if (is_bidir && !pulled && sv_pull_doors && sv_pull_doors->value && activator && activator->client)
+				KPX_DoorTrackNonStealthPull (self, activator, away_ang, tow_ang);
 			AngleMove_Calc (self, door_hit_top);
+		}
 	}
 	else if (strcmp(self->classname, "func_subdoor_base") == 0)
 		AngleMove_Calc (self, door_hit_top);
@@ -1972,108 +2335,62 @@ void door_use (edict_t *self, edict_t *other, edict_t *activator)
 	
 	if (self->flags & FL_TEAMSLAVE)
 	{
-		// this will help the teamed door to open if the activated door is FL_TEAMSLAVE
-		if (!(strcmp (self->classname, "func_door")))
+		/* Redirect ANY teamed door slave (func_door OR func_door_rotating) to its teammaster cleanly */
+		if (self->teammaster && (strcmp (self->classname, "func_door") == 0 || strcmp (self->classname, "func_door_rotating") == 0))
 		{
-			if (self->teammaster)
-			{
-				edict_t *teammaster;
-
-				teammaster = self->teammaster;
-
-				if (teammaster->spawnflags & DOOR_TOGGLE)
-				{
-					if (teammaster->moveinfo.state == STATE_UP || teammaster->moveinfo.state == STATE_TOP)
-					{
-						// trigger all paired doors
-						for (ent = teammaster ; ent ; ent = ent->teamchain)
-						{
-							ent->target_ent = activator;
-							ent->message = NULL;
-							ent->touch = NULL;
-							if (stealth_open)
-								ent->activate_flags |= ACTIVATE_STEALTH_OPEN;
-							door_go_down (ent);
-						}
-						return;
-					}
-				}
-				
-				// trigger all paired doors
-				for (ent = teammaster ; ent ; ent = ent->teamchain)
-				{
-				// inform others of the trigger
-					if (activator)
-					{
-						ent->target_ent = activator;
-						activator->target_ent = ent;
-					}
-					else
-						ent->target_ent = NULL;
-
-					ent->message = NULL;
-					ent->touch = NULL;
-					if (stealth_open)
-						ent->activate_flags |= ACTIVATE_STEALTH_OPEN;
-					else
-						ent->activate_flags &= ~ACTIVATE_STEALTH_OPEN;
-					door_go_up (ent, activator);
-
-				}
-
-			}
-			else 
-				return;
-
+			self = self->teammaster;
+			self->activate_flags &= ~(ACTIVATE_AND_OPEN | ACTIVATE_PULL_OPEN | ACTIVATE_STEALTH_OPEN);
 		}
 		else
+		{
 			return;
-	}
-	else 
-	{
-		if (self->spawnflags & DOOR_TOGGLE)
-		{
-			if (self->moveinfo.state == STATE_UP || self->moveinfo.state == STATE_TOP)
-			{
-				// trigger all paired doors
-				for (ent = self ; ent ; ent = ent->teamchain)
-				{
-					ent->target_ent = activator;
-					ent->message = NULL;
-					ent->touch = NULL;
-					if (stealth_open)
-						ent->activate_flags |= ACTIVATE_STEALTH_OPEN;
-					door_go_down (ent);
-				}
-				return;
-			}
 		}
-		
-		// trigger all paired doors
-		for (ent = self ; ent ; ent = ent->teamchain)
+	}
+
+	if (self->spawnflags & DOOR_TOGGLE)
+	{
+		if (self->moveinfo.state == STATE_UP || self->moveinfo.state == STATE_TOP)
 		{
-		// inform others of the trigger
-			if (activator)
+			// trigger all paired doors
+			for (ent = self ; ent ; ent = ent->teamchain)
 			{
 				ent->target_ent = activator;
-				activator->target_ent = ent;
+				ent->message = NULL;
+				ent->touch = NULL;
+				if (stealth_open)
+					ent->activate_flags |= ACTIVATE_STEALTH_OPEN;
+				else
+					ent->activate_flags &= ~ACTIVATE_STEALTH_OPEN;
+				door_go_down (ent);
 			}
-			else
-				ent->target_ent = NULL;
-
-			ent->message = NULL;
-			ent->touch = NULL;
-			if (pull_open && !ent->style && strcmp (ent->classname, "func_door_rotating") == 0)
-				ent->activate_flags |= ACTIVATE_PULL_OPEN;
-			else
-				ent->activate_flags &= ~ACTIVATE_PULL_OPEN;
-			if (stealth_open)
-				ent->activate_flags |= ACTIVATE_STEALTH_OPEN;
-			else
-				ent->activate_flags &= ~ACTIVATE_STEALTH_OPEN;
-			door_go_up (ent, activator);
-
+			return;
 		}
+	}
+	
+	// trigger all paired doors
+	for (ent = self ; ent ; ent = ent->teamchain)
+	{
+	// inform others of the trigger
+		if (activator)
+		{
+			ent->target_ent = activator;
+			activator->target_ent = ent;
+		}
+		else
+			ent->target_ent = NULL;
+
+		ent->message = NULL;
+		ent->touch = NULL;
+		if (pull_open && !ent->style && !(ent->spawnflags & DOOR_START_OPEN) && strcmp (ent->classname, "func_door_rotating") == 0)
+			ent->activate_flags |= ACTIVATE_PULL_OPEN;
+		else
+			ent->activate_flags &= ~ACTIVATE_PULL_OPEN;
+		if (stealth_open)
+			ent->activate_flags |= ACTIVATE_STEALTH_OPEN;
+		else
+			ent->activate_flags &= ~ACTIVATE_STEALTH_OPEN;
+		door_go_up (ent, activator);
+
 	}
 };
 
@@ -2200,7 +2517,7 @@ void door_blocked  (edict_t *self, edict_t *other)
 		// give it a chance to go away on it's own terms (like gibs)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, 100000, 1, 0, MOD_CRUSH);
 		// if it's still there, nuke it
-		if (other)
+		if (other->inuse)
 			BecomeExplosion1 (other);
 		return;
 		
@@ -2247,6 +2564,15 @@ void door_blocked  (edict_t *self, edict_t *other)
 */
 	if (self->spawnflags & DOOR_CRUSHER)
 		return;
+
+	{
+		kpx_door_mod_t *bm = KPX_DoorFindMod (self);
+		if (bm && bm->stealth && bm->opener == other && KPX_ClientHoldingActivate (other))
+		{
+			/* Gently pause stealth door while brushing its opener instead of slamming shut */
+			return;
+		}
+	}
 
 
 // if a door has a negative wait, it would never come back if blocked,
@@ -3118,7 +3444,7 @@ void train_blocked (edict_t *self, edict_t *other)
 		// give it a chance to go away on it's own terms (like gibs)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, 100000, 1, 0, MOD_CRUSH);
 		// if it's still there, nuke it
-		if (other)
+		if (other->inuse)
 			BecomeExplosion1 (other);
 		return;
 	}
@@ -3587,7 +3913,7 @@ void train_blocked_rotating (edict_t *self, edict_t *other)
 		// give it a chance to go away on it's own terms (like gibs)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, 100000, 1, 0, MOD_CRUSH);
 		// if it's still there, nuke it
-		if (other)
+		if (other->inuse)
 			BecomeExplosion1 (other);
 		return;
 	}
@@ -3736,11 +4062,11 @@ again:
 			if (frames < 0) frames = 0;
 			frames++;
 
-			if (self->rotate[0]) self->avelocity[0] = (self->rotate[0] / frames)*10;	
+			if (self->rotate[0] && frames) self->avelocity[0] = (self->rotate[0] / frames) * framerate;
 				else self->avelocity[0] = 0;
-			if (self->rotate[1]) self->avelocity[1] = (self->rotate[1] / frames)*10;	
+			if (self->rotate[1] && frames) self->avelocity[1] = (self->rotate[1] / frames) * framerate;
 				else self->avelocity[1] = 0;		
-			if (self->rotate[2]) self->avelocity[2] = (self->rotate[2] / frames)*10;	
+			if (self->rotate[2] && frames) self->avelocity[2] = (self->rotate[2] / frames) * framerate;
 				else self->avelocity[2] = 0;  
 		}
 		else if (remain)
@@ -3752,11 +4078,11 @@ again:
 			if (frames < 0) frames = 0;
 			frames++;
 
-			if (self->rotate[0]) self->avelocity[0] = (self->rotate[0] / frames)*10;	
+			if (self->rotate[0] && frames) self->avelocity[0] = (self->rotate[0] / frames) * framerate;
 				else self->avelocity[0] = 0;
-			if (self->rotate[1]) self->avelocity[1] = (self->rotate[1] / frames)*10;	
+			if (self->rotate[1] && frames) self->avelocity[1] = (self->rotate[1] / frames) * framerate;
 				else self->avelocity[1] = 0;		
-			if (self->rotate[2]) self->avelocity[2] = (self->rotate[2] / frames)*10;	
+			if (self->rotate[2] && frames) self->avelocity[2] = (self->rotate[2] / frames) * framerate;
 				else self->avelocity[2] = 0;  
 		}
 		else
@@ -3797,11 +4123,11 @@ again:
 			if (frames < 0) frames = 0;
 			frames++;
 			
-			if (self->rotate[0]) self->avelocity[0] = (self->rotate[0] / frames)*10;	
+			if (self->rotate[0] && frames) self->avelocity[0] = (self->rotate[0] / frames) * framerate;
 				else self->avelocity[0] = 0;
-			if (self->rotate[1]) self->avelocity[1] = (self->rotate[1] / frames)*10;	
+			if (self->rotate[1] && frames) self->avelocity[1] = (self->rotate[1] / frames) * framerate;
 				else self->avelocity[1] = 0;		
-			if (self->rotate[2]) self->avelocity[2] = (self->rotate[2] / frames)*10;	
+			if (self->rotate[2] && frames) self->avelocity[2] = (self->rotate[2] / frames) * framerate;
 				else self->avelocity[2] = 0;    
 		}
 		else if (remain)
@@ -3813,11 +4139,11 @@ again:
 			if (frames < 0) frames = 0;
 			frames++;
 			
-			if (self->rotate[0]) self->avelocity[0] = (self->rotate[0] / frames)*10;	
+			if (self->rotate[0] && frames) self->avelocity[0] = (self->rotate[0] / frames) * framerate;
 				else self->avelocity[0] = 0;
-			if (self->rotate[1]) self->avelocity[1] = (self->rotate[1] / frames)*10;	
+			if (self->rotate[1] && frames) self->avelocity[1] = (self->rotate[1] / frames) * framerate;
 				else self->avelocity[1] = 0;		
-			if (self->rotate[2]) self->avelocity[2] = (self->rotate[2] / frames)*10;	
+			if (self->rotate[2] && frames) self->avelocity[2] = (self->rotate[2] / frames) * framerate;
 				else self->avelocity[2] = 0;    
 		}
 		else
@@ -4453,7 +4779,7 @@ void door_secret_blocked  (edict_t *self, edict_t *other)
 		// give it a chance to go away on it's own terms (like gibs)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, 100000, 1, 0, MOD_CRUSH);
 		// if it's still there, nuke it
-		if (other)
+		if (other->inuse)
 			BecomeExplosion1 (other);
 		return;
 	}
@@ -4766,7 +5092,7 @@ void lift_blocked (edict_t *self, edict_t *other)
 		// give it a chance to go away on it's own terms (like gibs)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, 100000, 1, 0, MOD_CRUSH);
 		// if it's still there, nuke it
-		if (other)
+		if (other->inuse)
 			BecomeExplosion1 (other);
 		return;
 	}

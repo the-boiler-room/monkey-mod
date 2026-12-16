@@ -647,9 +647,6 @@ void KPX_CutsceneDetachClient (edict_t *ent)
 	{
 		gi.linkentity (ent);
 
-		if (antilag && antilag->value && ent->solid != SOLID_NOT)
-			G_ResetHistory (ent);
-
 		if (!is_spec && !is_dead && ent->solid != SOLID_NOT && cl->pers.weapon)
 			KPX_CutsceneRestoreWeaponModel (ent);
 	}
@@ -961,7 +958,7 @@ qboolean KPX_CutsceneClientThink (edict_t *ent, usercmd_t *ucmd)
 	KPX_SetClientPmoveVelocity (cl, vec3_origin);
 	VectorCopy (level.cut_scene_angle, cl->ps.viewangles);
 	cl->weapon_sound = 0;
-	cl->resp.check_idle = level.framenum;
+	cl->pers.idle = 0;
 
 	/* Allow skipping after 5 seconds with any button; route through EndCutScene */
 	if (ucmd && (level.time > level.cut_scene_start_time + 5.0f) &&
@@ -1035,7 +1032,7 @@ void KPX_CutsceneEndFrame (edict_t *ent)
 			ent->s.renderfx = 0;
 			ent->s.sound = 0;
 			cl->weapon_sound = 0;
-			cl->resp.check_idle = level.framenum;
+			cl->pers.idle = 0;
 		}
 	}
 	else if (cl->kpx_in_cutscene)

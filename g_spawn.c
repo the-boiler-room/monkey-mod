@@ -84,7 +84,6 @@ void SP_misc_gib_leg (edict_t *self);
 void SP_misc_gib_head (edict_t *self);
 void SP_misc_teleporter (edict_t *self);
 void SP_misc_teleporter_dest (edict_t *self);
-void SP_misc_model (edict_t *self);
 void SP_props_model (edict_t *self);
 
 void SP_turret_breach (edict_t *self);
@@ -360,6 +359,7 @@ void SP_pv_fuse_blown2 (edict_t *ent);
 void SP_pv_deadlouie (edict_t *ent);
 void SP_sy_blefty (edict_t *ent);
 
+void SP_misc_model(edict_t *ent);
 void SP_target_timer (edict_t *ent); // jjaf.de timer
 
 spawn_t	spawns[] = {
@@ -450,10 +450,8 @@ spawn_t	spawns[] = {
 	{"misc_gib_head", SP_misc_gib_head},
 	{"misc_teleporter", SP_misc_teleporter},
 	{"misc_teleporter_dest", SP_misc_teleporter_dest},
-	{"misc_model", SP_misc_model},
 	{"props_model", SP_props_model},
 	{"misc_amb4", SP_misc_amb4},
-	{"cast_bum_sit", SP_cast_bum_sit},
 /*
 // Ridah, character spawns
 	{"cast_punk", SP_cast_punk},
@@ -464,7 +462,7 @@ spawn_t	spawns[] = {
 // Ridah, done.
 
 	{"cast_runt", SP_cast_runt},
-	{"cast_bum_sit", SP_cast_bum_sit},
+*/	{"cast_bum_sit", SP_cast_bum_sit},/*
 	{"cast_shorty", SP_cast_shorty},
 	{"cast_whore", SP_cast_whore},
 
@@ -716,6 +714,7 @@ spawn_t	spawns[] = {
 	{"dm_safebag", SP_dm_safebag},
 	{"dm_props_banner", SP_dm_props_banner},
 
+	{"misc_model", SP_misc_model},
 /*jjaf*/{"target_timer", SP_target_timer},
 
 	{NULL, NULL}
@@ -778,6 +777,7 @@ void ED_CallSpawn (edict_t *ent)
 	if (!ent->classname)
 	{
 		gi.dprintf ("ED_CallSpawn: NULL classname\n");
+		G_FreeEdict(ent);
 		return;
 	}
 
@@ -835,6 +835,9 @@ void ED_CallSpawn (edict_t *ent)
 				ent->s.renderfx2 &= ~RF2_NOSHADOW;				
 			}			
 			// END JOSEPH
+
+			if (!shadows->value && (ent->s.modelindex || ent->s.num_parts))
+				ent->s.renderfx2 |= RF2_NOSHADOW;
 
 			KPX_ApplyEntityScale (ent);
 
@@ -1107,15 +1110,31 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	time(&t);
 	gi.dprintf("%s", ctime(&t));
 
+	// refresh config
+	LoadConfig();
+
+	// random weapons
+	if (atof(dm_realmode->string) < 0)
+	{
+		if (next_random_mode < 0)
+			next_random_mode = rand() % 4;
+		dm_realmode->value = next_random_mode;
+		do
+		{
+			next_random_mode = rand() % 4;
+		}
+		while (next_random_mode == dm_realmode->value);
+	}
+
 	if (kpded2)
 	{
 		// make the Monkey Mod / KPX header image downloadable (with kpded2)
-		dlindex(KPX_GetServerVersion() ? "pics/mmod/kpx_logo.tga" : "pics/mmod/mascot.tga");
+		dlindex(KPX_GetServerVersion() ? "pics/mmod/kpx_logo.tga" : "pics/mm/mascot.tga");
 		if (teamplay->value)
 		{
 			// and the team indicators
-			dlindex("pics/mmod/team1.tga");
-			dlindex("pics/mmod/team2.tga");
+			dlindex("pics/mm/team1.tga");
+			dlindex("pics/mm/team2.tga");
 		}
 	}
 
@@ -1177,10 +1196,11 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 			}
 			if (!strcmp(ent->classname, "info_player_deathmatch"))
 			{
-				if ((!strcmp(level.mapname, "kpdm5") && VectorCompare(ent->s.origin, spawnvecs[0]))
+				if (!anti_spawncamp->value &&
+					((!strcmp(level.mapname, "kpdm5") && VectorCompare(ent->s.origin, spawnvecs[0]))
 					|| (!strcmp(level.mapname, "kpdm2") && VectorCompare(ent->s.origin, spawnvecs[4]))
 					|| (!strcmp(level.mapname, "kpdm2") && VectorCompare(ent->s.origin, spawnvecs[5]))
-					|| (!strcmp(level.mapname, "kpdm4") && VectorCompare(ent->s.origin, spawnvecs[1])))
+					|| (!strcmp(level.mapname, "kpdm4") && VectorCompare(ent->s.origin, spawnvecs[1]))))
 				{
 					G_FreeEdict (ent);
 					inhibit++;
@@ -1228,21 +1248,6 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 						gi.dprintf ("%s startsolid at %s, moved to %s\n", ent->classname, vtos(ent->s.origin), vtos(origin));
 						VectorCopy(origin, ent->s.origin);
 					}
-				}
-			}
-			//snap - fragman fix
-			else if ((int)teamplay->value != 1)
-			{
-				if ((!strcmp(ent->classname, "dm_cashspawn"))
-					|| (!strcmp(ent->classname, "dm_safebag"))
-					|| (!strcmp(ent->classname, "item_cashbagsmall"))
-					|| (!strcmp(ent->classname, "item_cashroll"))
-					|| (!strcmp(ent->classname, "item_cashbaglarge"))
-					) 
-				{
-					G_FreeEdict (ent);
-					inhibit++;
-					continue;
 				}
 			}
 
@@ -1377,18 +1382,20 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	// RAFAEL
 	MDX_Bbox_Init ();
 
-	if (allow_map_voting)
+	level.pregameframes = pregametime * framerate;
+
+	if (allow_map_voting && num_maps)
 	{
 		// prepare map vote options now to make the map pics downloadable (with kpded2)
 		SetupMapVote();
 		{
 			int i;
 			qboolean need_nopic = false;
-			if (file_exist("pics/mmod/nopic.pcx"))
-				strcpy(level.vote_nopic_name, "mmod/nopic");
-			else if (file_exist("pics/mm/nopic.pcx"))
+			if (CheckFileExists("pics/mm/nopic.pcx"))
 				strcpy(level.vote_nopic_name, "mm/nopic");
-			else if (file_exist("pics/nopic.pcx"))
+			else if (CheckFileExists("pics/mmod/nopic.pcx"))
+				strcpy(level.vote_nopic_name, "mmod/nopic");
+			else if (CheckFileExists("pics/nopic.pcx"))
 				strcpy(level.vote_nopic_name, "nopic");
 			else
 				level.vote_nopic_name[0] = 0;
@@ -1397,26 +1404,35 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 			{
 				char buf[MAX_QPATH];
 				Com_sprintf(buf, sizeof(buf), "pics/%s.pcx", maplist[vote_set[i]]);
-				if (file_exist(buf)) // not all maps have a pic so check it exists
+				if (CheckFileExists(buf)) // not all maps have a pic so check it exists
 				{
-					level.vote_nopic[i] = false;
+					vote_nopic[i] = false;
 					if (kpded2)
 						dlindex(buf);
 				}
 				else
 				{
-					level.vote_nopic[i] = true;
+					vote_nopic[i] = true;
 					need_nopic = true;
 				}
 			}
-			if (need_nopic && kpded2 && level.vote_nopic_name[0])
+			if (need_nopic && kpded2)
 			{
-				char nbuf[MAX_QPATH];
-				Com_sprintf(nbuf, sizeof(nbuf), "pics/%s.pcx", level.vote_nopic_name);
-				dlindex(nbuf);
+				if (level.vote_nopic_name[0])
+				{
+					char nbuf[MAX_QPATH];
+					Com_sprintf(nbuf, sizeof(nbuf), "pics/%s.pcx", level.vote_nopic_name);
+					dlindex(nbuf);
+				}
+				else
+				{
+					dlindex("pics/mm/nopic.pcx");
+				}
 			}
 		}
 	}
+	else
+		num_vote_set = 0;
 }
 
 
@@ -1432,105 +1448,148 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	yv <value>
 
 	// drawing
-	statpic <name>				// not supported by Kingpin (use "picn" instead)
-	pic <stat>					// not supported by Kingpin
+	hud							// treat layout as part of HUD for scaling with patch (must be 1st item)
+	picn <name>
+	pic <stat>					// not supported until patch v11 (0-7 ignored to avoid problematic Q2 remnants in SDK)
+	pica <value>				// 0-100 alpha level for pic/picn with patch v11+ (default 75)
 	num <fieldwidth> <stat>
-	string <stat>
+	string <text>
 
 	// control
 	if <stat>
-	ifeq <stat> <value>			// not supported by Kingpin
-	ifbit <stat> <value>		// not supported by Kingpin
 	endif
 
 #endif
 
 char *dm_statusbar =
-
+"if 24 "
+// health
 "hnum "
+"endif "
 
 // ammo
 "if 2 "
-"	anum 2 "
+"anum 2 "
 // weapon clip
-"	wanum "
+"wanum "
 "endif "
 
 // Ridah, 26-may-99, show frag count
 "frags "
 
-"talk "
-
-"hire "
-
 // picked up item
 "if 17 "
-"	stat_string 8 7 "
+"stat_string 8 7 "
 "endif "
 
 // timer
 "if 10 "
-"	yt	50 "
-"	xr	-75 "
-"	string \"Time Left\" "
-"	yt	65 "
-"	xr	-55 "
-"	num 2 10 "
+"yt 65 "
+"xr -75 "
+"string \"Time Left\" "
+"yt 80 "
+"xr -52 "
+"num 2 10 "
+"endif "
+;
+
+char *insta_statusbar =
+
+"if 24 "
+// health
+"hnum "
+"endif "
+
+// Ridah, 26-may-99, show frag count
+"frags "
+
+// accuracy
+"if 25 "
+"yt 65 "
+"xr -67 "
+"string \"Accuracy\" "
+"yt 80 "
+"xr -84 "
+"num 4 25 "
+"endif "
+
+// picked up item
+"if 17 "
+"stat_string 8 7 "
+"endif "
+
+// timer
+"if 10 "
+"yt 130 "
+"xr -75 "
+"string \"Time Left\" "
+"yt 145 "
+"xr -52 "
+"num 2 10 "
 "endif "
 ;
 
 char *teamplay_statusbar =
 
-// current team indicator
-"yt	0 "
-"xr	-20 "
+"xr -20 "
 "if 24 "
-"	picn /pics/mmod/team1.tga "
-"endif "
-"if 25 "
-"	picn /pics/mmod/team2.tga "
-"endif "
+// current team indicator
+"picn /pics/mm/team1.tga "
 
 // health
 "hnum "
 
-// ammo
-"if 2 "
-"	anum 2 "
-// weapon clip
-"	wanum "
+// cash
+"cnum "
+
+// Bagged cash
+"bagcash "
 "endif "
+"if 25 "
+// current team indicator
+"picn /pics/mm/team2.tga "
+
+// health
+"hnum "
 
 // cash
 "cnum "
 
+// Bagged cash
+"bagcash "
+"endif "
+
+// ammo
+"if 2 "
+"anum 2 "
+// weapon clip
+"wanum "
+"endif "
+
 // picked up item
 "if 17 "
-"	stat_string 8 7 "
+"stat_string 8 7 "
 "endif "
 
 // timer
 "if 10 "
-"	yt	110 "
-"	xr	-75 "
-"	string \"Time Left\" "
-"	yt	125 "
-"	xr	-55 "
-"	num 2 10 "
+"yt 100 "
+"xr -75 "
+"string \"Time Left\" "
+"yt 115 "
+"xr -52 "
+"num 2 10 "
 "endif "
 
 // m8's cash
 "if 23 "
-"	yb	-45 "
-"	xm	-46 "
-"	string \"CA$H\" "
-"	yb	-35 "
-"	xm	-58 "
-"	num 3 23 "
+"yb -45 "
+"xm -46 "
+"string \"CA$H\" "
+"yb -35 "
+"xm -58 "
+"num 3 23 "
 "endif "
-
-// Bagged cash
-"bagcash "
 
 // Ridah, teamplay scores (NOTE: THIS MUST BE LAST!!)
 "teams "
@@ -1538,24 +1597,27 @@ char *teamplay_statusbar =
 
 char *teamplayDM_statusbar =
 
-// current team indicator
-"yt	0 "
-"xr	-20 "
+"xr -20 "
 "if 24 "
-"	picn /pics/mmod/team1.tga "
-"endif "
-"if 25 "
-"	picn /pics/mmod/team2.tga "
-"endif "
+// current team indicator
+"picn /pics/mm/team1.tga "
 
 // health
 "hnum "
+"endif "
+"if 25 "
+// current team indicator
+"picn /pics/mm/team2.tga "
+
+// health
+"hnum "
+"endif "
 
 // ammo
 "if 2 "
-"	anum 2 "
+"anum 2 "
 // weapon clip
-"	wanum "
+"wanum "
 "endif "
 
 // show frag count
@@ -1563,17 +1625,17 @@ char *teamplayDM_statusbar =
 
 // picked up item
 "if 17 "
-"	stat_string 8 7 "
+"stat_string 8 7 "
 "endif "
 
 // timer
 "if 10 "
-"	yt	50 "
-"	xr	-75 "
-"	string \"Time Left\" "
-"	yt	65 "
-"	xr	-55 "
-"	num 2 10 "
+"yt 65 "
+"xr -75 "
+"string \"Time Left\" "
+"yt 80 "
+"xr -52 "
+"num 2 10 "
 "endif "
 
 // Ridah, teamplay scores (NOTE: THIS MUST BE LAST!!)
@@ -1595,7 +1657,7 @@ void SP_worldspawn (edict_t *ent)
 	// Ridah, don't allow deathmatching in single player maps (unlocked by sv_allow_dm_entities)
 	if (ent->count && deathmatch_value && !(sv_allow_dm_entities && sv_allow_dm_entities->value))
 	{
-		gi.error("\nCannot play this map in DEATHMATCH mode.\n");
+		gi.error("Cannot play this map in DEATHMATCH mode.");
 		return;
 	}
 
@@ -1653,23 +1715,31 @@ void SP_worldspawn (edict_t *ent)
 	gi.configstring (CS_MAXCLIENTS, va("%i", (int)(maxclients->value) ) );
 
 	// status bar program
-	if (teamplay->value)
+#ifdef EXTENDED_HUD
 	{
 		char str[1024];
-
-		// add the team names
-		strcpy( str, teamplay->value == 4 ? teamplayDM_statusbar : teamplay_statusbar );
-		strcat( str, "\"" );
-		strcat( str, team_names[1] );
-		strcat( str, "\" \"" );
-		strcat( str, team_names[2] );
-		strcat( str, "\" " );
-		gi.configstring (CS_STATUSBAR, str);
+		int length;
+		if (teamplay->value)
+			strcpy(str, va("%s\"%s\" \"%s\"", teamplay->value == TM_GANGBANG ? teamplayDM_statusbar : teamplay_statusbar, team_names[1], team_names[2]));
+		else
+			strcpy(str, dm_realmode->value == 3 ? insta_statusbar : dm_statusbar);
+		length = strlen(str);
+		// pad it to the start of next configstring to allow extension
+		if (length % MAX_QPATH)
+		{
+			memset(str + length, ' ', MAX_QPATH - (length % MAX_QPATH));
+			length += MAX_QPATH - (length % MAX_QPATH);
+			str[length] = 0;
+		}
+		level.cs_statusbarex = CS_STATUSBAR + length / MAX_QPATH;
+		gi.configstring(CS_STATUSBAR, str);
 	}
+#else
+	if (teamplay->value)
+		gi.configstring(CS_STATUSBAR, va("%s\"%s\" \"%s\"", teamplay->value == TM_GANGBANG ? teamplayDM_statusbar : teamplay_statusbar, team_names[1], team_names[2]));
 	else
-	{
-		gi.configstring (CS_STATUSBAR, dm_statusbar);
-	}
+		gi.configstring(CS_STATUSBAR, dm_realmode->value == 3 ? insta_statusbar : dm_statusbar);
+#endif
 
 	//---------------
 
@@ -1702,11 +1772,10 @@ void SP_worldspawn (edict_t *ent)
 	gi.soundindex ("*pain100_1.wav");
 	gi.soundindex ("*pain100_2.wav");
 
-	//-------------------
+	gi.soundindex ("*gasp1.wav");		// gasping for air
+	gi.soundindex ("*gasp2.wav");		// head breaking surface, not gasping
 
-	// JOSEPH 29-MAR-99 
-	gi.soundindex ("actors/player/male/gasp1.wav");		// gasping for air
-	gi.soundindex ("actors/player/male/gasp2.wav");		// head breaking surface, not gasping
+	//-------------------
 
 // JOSEPH 22-JAN-99
 	gi.soundindex ("world/trash1.wav");
@@ -1715,14 +1784,17 @@ void SP_worldspawn (edict_t *ent)
 	gi.soundindex ("world/crate1.wav");
 	gi.soundindex ("world/crate2.wav");
 	gi.soundindex ("world/crate3.wav");
-	gi.soundindex ("weapons/bullethit_tin.wav");
-	gi.soundindex ("weapons/bullethit_tin2.wav");
-	gi.soundindex ("weapons/bullethit_tin3.wav");
-// END JOSEPH
 
-	gi.soundindex ("weapons/ric1.wav");
-	gi.soundindex ("weapons/ric2.wav");
-	gi.soundindex ("weapons/ric3.wav");
+	if (dm_realmode->value != 2 && dm_realmode->value != 3)
+	{
+		gi.soundindex ("weapons/bullethit_tin.wav");
+		gi.soundindex ("weapons/bullethit_tin2.wav");
+		gi.soundindex ("weapons/bullethit_tin3.wav");
+	}
+
+	// need railgun sound in instagib mode
+	if (dm_realmode->value == 3)
+		gi.soundindex ("weapons/railgf1a.wav");
 
 	// ----------------------------------------------------------------------------------
 	// Vweap weapon models

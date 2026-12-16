@@ -16,7 +16,7 @@ OBJS = \
 	$(OBJ)\g_teamplay.obj $(OBJ)\g_trigger.obj $(OBJ)\g_utils.obj $(OBJ)\g_weapon.obj \
 	$(OBJ)\kpx_balance.obj $(OBJ)\kpx_cutscene.obj $(OBJ)\m_bbox.obj $(OBJ)\m_move.obj $(OBJ)\p_client.obj $(OBJ)\p_hud.obj \
 	$(OBJ)\p_view.obj $(OBJ)\p_weapon.obj $(OBJ)\q_shared.obj $(OBJ)\tourney.obj \
-	$(OBJ)\unlagged.obj $(OBJ)\vehicles.obj $(OBJ)\voice.obj $(OBJ)\voice_bitch.obj \
+	$(OBJ)\vehicles.obj $(OBJ)\voice.obj $(OBJ)\voice_bitch.obj \
 	$(OBJ)\voice_punk.obj
 
 LINK_OBJS = \
@@ -27,7 +27,7 @@ LINK_OBJS = \
 	obj\g_teamplay.obj obj\g_trigger.obj obj\g_utils.obj obj\g_weapon.obj \
 	obj\kpx_balance.obj obj\kpx_cutscene.obj obj\m_bbox.obj obj\m_move.obj obj\p_client.obj obj\p_hud.obj \
 	obj\p_view.obj obj\p_weapon.obj obj\q_shared.obj obj\tourney.obj \
-	obj\unlagged.obj obj\vehicles.obj obj\voice.obj obj\voice_bitch.obj \
+	obj\vehicles.obj obj\voice.obj obj\voice_bitch.obj \
 	obj\voice_punk.obj
 
 all: dirs $(OUT)\gamex86.dll
@@ -35,7 +35,7 @@ all: dirs $(OUT)\gamex86.dll
 dirs:
 	@if not exist $(OBJ) mkdir $(OBJ)
 
-$(OBJS): g_local.h q_shared.h game.h
+$(OBJS): g_local.h q_shared.h game.h kpx_game_api.h
 
 $(OUT)\gamex86.dll: $(OBJS) game.def
 	cd $(OUT) && link $(LFLAGS) /out:gamex86.dll $(LINK_OBJS) $(LIBS)
