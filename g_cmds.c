@@ -1882,6 +1882,80 @@ void Cmd_PutAway_f (edict_t *ent)
 	ent->client->showinventory = false;
 }
 
+static void FormatPlayerVersion (const edict_t *player_ent, char *out, size_t out_sz)
+{
+	const gclient_t *c;
+	const char *ver_s, *kpx_pos = NULL;
+
+	if (!out || !out_sz)
+		return;
+	out[0] = 0;
+	if (!player_ent || !player_ent->client)
+		return;
+	c = player_ent->client;
+
+	if (c->pers.netname[0] && (((unsigned char)c->pers.netname[0] & 0x7f) == '+')
+		&& !strcmp (c->pers.ip, "127.0.0.1:0"))
+	{
+		Com_sprintf (out, (int)out_sz, "JB 1.0");
+		return;
+	}
+
+	ver_s = Info_ValueForKey ((char *)c->pers.userinfo, "ver");
+	if (ver_s && ver_s[0])
+	{
+		const char *p;
+		for (p = ver_s; p[0] && p[1] && p[2]; p++)
+		{
+			if ((p[0] == 'k' || p[0] == 'K')
+				&& (p[1] == 'p' || p[1] == 'P')
+				&& (p[2] == 'x' || p[2] == 'X'))
+			{
+				kpx_pos = p + 3;
+				break;
+			}
+		}
+	}
+
+	if (kpx_pos != NULL || c->kpx_client || c->pers.version >= 122)
+	{
+		if (kpx_pos && kpx_pos[0])
+		{
+			char clean[20];
+			size_t n = 0;
+			const char *p = kpx_pos;
+			if (*p == 'v' || *p == 'V' || *p == ' ' || *p == '-' || *p == '_')
+				p++;
+			while (*p && n + 1 < sizeof(clean))
+			{
+				if (p[0] == '-' && (p[1] == 'b' || p[1] == 'B') && (p[2] == 'e' || p[2] == 'E')
+					&& (p[3] == 't' || p[3] == 'T') && (p[4] == 'a' || p[4] == 'A') && p[5] == '.')
+				{
+					clean[n++] = 'b';
+					p += 6;
+					continue;
+				}
+				if ((unsigned char)*p > ' ' && (unsigned char)*p < 127)
+					clean[n++] = *p;
+				p++;
+			}
+			clean[n] = 0;
+			if (clean[0])
+			{
+				Com_sprintf (out, (int)out_sz, "KPX %s", clean);
+				return;
+			}
+		}
+		Com_sprintf (out, (int)out_sz, "KPX");
+		return;
+	}
+
+	if (c->pers.patched > 0)
+		Com_sprintf (out, (int)out_sz, "%.2fp%d", c->pers.version / 100.0, c->pers.patched);
+	else
+		Com_sprintf (out, (int)out_sz, "%.2f", c->pers.version / 100.0);
+}
+
 /*
 =================
 Cmd_Players_f
@@ -1894,17 +1968,17 @@ void Cmd_Players_f (edict_t *ent)
 
 	count = 0;
 
-	gi.cprintf(ent, PRINT_HIGH, "num score ping name            version country\n"
-		"--- ----- ---- --------------- ------- ---------------------\n");
+	gi.cprintf(ent, PRINT_HIGH, "num score ping name            version     country\n"
+		"--- ----- ---- --------------- ----------- ---------------------\n");
 	for (a=1; a<=maxclients->value; a++)
 	{
 		gclient_t *c = g_edicts[a].client;
 		if (g_edicts[a].inuse || (c->pers.connected && (kpded2 || c->pers.nocontact < 120)))
 		{
-			char ping[16], ver[16];
+			char ping[16], ver[24];
 			sprintf(ping, g_edicts[a].inuse ? "%d" : "CNCT", c->ping);
-			sprintf(ver, c->pers.patched ? "%.2fp%d" : "%.2f", c->pers.version / 100.0, c->pers.patched);
-			gi.cprintf(ent, PRINT_HIGH, "%3d %5d %4s %-15s %-7s %s\n",
+			FormatPlayerVersion(&g_edicts[a], ver, sizeof(ver));
+			gi.cprintf(ent, PRINT_HIGH, "%3d %5d %4s %-15s %-11s %s\n",
 				a - 1, c->resp.score, ping, c->pers.netname, ver, c->pers.country);
 			count++;
 		}
@@ -2914,16 +2988,17 @@ void Cmd_Status_f(edict_t *ent)
 
 		gi.cprintf(ent, PRINT_HIGH, "map : %s\n", level.mapname);
 		gi.cprintf(ent, PRINT_HIGH, "num score ping name            lastmsg address               version\n"
-			"--- ----- ---- --------------- ------- --------------------- -------\n");
+			"--- ----- ---- --------------- ------- --------------------- -----------\n");
 		for (a=1; a<=maxclients->value; a++)
 		{
 			gclient_t *c = g_edicts[a].client;
 			if (g_edicts[a].inuse || (c->pers.connected && (kpded2 || c->pers.nocontact < 120)))
 			{
-				char buf[16];
+				char buf[16], ver[24];
 				sprintf(buf, g_edicts[a].inuse ? "%d" : "CNCT", c->ping);
-				gi.cprintf(ent, PRINT_HIGH, c->pers.patched ? "%3d %5d %4s %-15s %7d %-21s %.2fp%d\n" : "%3d %5d %4s %-15s %7d %-21s %.2f\n",
-					a - 1, c->resp.score, buf, c->pers.netname, (int)(c->pers.nocontact * 1000), c->pers.ip, c->pers.version / 100.0, c->pers.patched);
+				FormatPlayerVersion(&g_edicts[a], ver, sizeof(ver));
+				gi.cprintf(ent, PRINT_HIGH, "%3d %5d %4s %-15s %7d %-21s %s\n",
+					a - 1, c->resp.score, buf, c->pers.netname, (int)(c->pers.nocontact * 1000), c->pers.ip, ver);
 			}
 		}
 	}

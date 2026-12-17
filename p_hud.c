@@ -17,13 +17,27 @@ const char *KPX_GetServerVersion (void)
 	return NULL;
 }
 
-static int KPX_MaxLayout (edict_t *ent, int vanilla_limit)
+static qboolean KPX_IsClientKPX (edict_t *ent)
 {
-	if (kpx_active && ent && ent->client)
+	if (!ent || !ent->client)
+		return false;
+	if (ent->client->kpx_client || ent->client->pers.version >= 122)
+		return true;
 	{
 		const char *ver = Info_ValueForKey (ent->client->pers.userinfo, "ver");
-		if (ent->client->kpx_client || (ver[0] && (strstr (ver, "kpx") || strstr (ver, "KPX"))))
+		if (ver[0] && (strstr (ver, "kpx") || strstr (ver, "KPX")))
+			return true;
+	}
+	return false;
+}
+
+static int KPX_MaxLayout (edict_t *ent, int vanilla_limit)
+{
+	if (KPX_IsClientKPX (ent))
+	{
+		if (kpx_active)
 			return KPX_MAX_LAYOUT - 256;
+		return (vanilla_limit < 1350) ? 1350 : vanilla_limit;
 	}
 	return vanilla_limit;
 }
@@ -51,10 +65,11 @@ static void KPX_FormatDollars (int amount, char *out, size_t out_sz)
 	out[out_sz - 1] = 0;
 }
 
-static void KPX_AppendMotdBrandHeader (char *string, int *stringlength, int *yofs)
+static void KPX_AppendMotdBrandHeader (edict_t *ent, char *string, int *stringlength, int *yofs)
 {
 	char		entry[512];
 	const char	*kpx_ver = KPX_GetServerVersion ();
+	qboolean	is_kpx_cl = KPX_IsClientKPX (ent);
 	int			i, j;
 
 	if (kpx_ver)
@@ -64,9 +79,14 @@ static void KPX_AppendMotdBrandHeader (char *string, int *stringlength, int *yof
 		const char *kpx_dl = "Download KPX at https://theboilerroom.party/kpx";
 		if (*yofs < 58)
 			*yofs = 58;
-		Com_sprintf (entry, sizeof(entry),
-			"alpha 1.0 xm -48 yv %i picn /pics/mmod/kpx_logo.tga alpha 0.75 ",
-			*yofs - 64 + -60-49);
+		if (is_kpx_cl)
+			Com_sprintf (entry, sizeof(entry),
+				"alpha 1.0 xm -48 yv %i picn /pics/mmod/kpx_logo.tga alpha 0.75 ",
+				*yofs - 64 + -60-49);
+		else
+			Com_sprintf (entry, sizeof(entry),
+				"xm -48 yv %i picn /pics/mmod/kpx_logo.tga ",
+				*yofs - 64 + -60-49);
 		j = (int)strlen (entry);
 		strcpy (string + *stringlength, entry);
 		*stringlength += j;
@@ -835,7 +855,7 @@ void MOTDScoreboardMessage (edict_t *ent)
 	if (yofs < 0 )
 		yofs = 0;
 
-	KPX_AppendMotdBrandHeader (string, &stringlength, &yofs);
+	KPX_AppendMotdBrandHeader (ent, string, &stringlength, &yofs);
 	yofs += 10;
 
 	Com_sprintf (entry, sizeof(entry),
@@ -848,18 +868,54 @@ void MOTDScoreboardMessage (edict_t *ent)
 
 	if (num_MOTD_lines)
 	{
+		int last_xm = -5 * (int)strlen (seperator);
+		int line_step = (num_MOTD_lines >= 5) ? 17 : 20;
 		for (i=0; i<num_MOTD_lines; i++)
 		{
-			Com_sprintf (entry, sizeof(entry),
-				"xm %i yv %i dmstr 953 \"%s\" ",
-				-5*strlen(MOTD[i]), yofs + -60-49, MOTD[i] );
+			char trimmed[80];
+			int orig_len, tlen, lead = 0, xm;
+			const char *p;
+
+			strncpy (trimmed, MOTD[i], sizeof(trimmed) - 1);
+			trimmed[sizeof(trimmed) - 1] = 0;
+			orig_len = (int)strlen (trimmed);
+			while (orig_len > 0 && (trimmed[orig_len - 1] == '\r' || trimmed[orig_len - 1] == '\n'))
+				trimmed[--orig_len] = 0;
+			tlen = orig_len;
+			while (tlen > 0 && (trimmed[tlen - 1] == ' ' || trimmed[tlen - 1] == '\t'))
+				trimmed[--tlen] = 0;
+			if (tlen == 0)
+			{
+				yofs += line_step;
+				continue;
+			}
+			p = trimmed;
+			while (*p == ' ')
+			{
+				lead++;
+				p++;
+			}
+			xm = -5 * orig_len + lead * 10;
+			if (xm != last_xm)
+			{
+				Com_sprintf (entry, sizeof(entry),
+					"xm %i yv %i dmstr 953 \"%s\" ",
+					xm, yofs + -60-49, p);
+				last_xm = xm;
+			}
+			else
+			{
+				Com_sprintf (entry, sizeof(entry),
+					"yv %i dmstr 953 \"%s\" ",
+					yofs + -60-49, p);
+			}
 			j = strlen(entry);
 			if (stringlength + j < max_layout)
 			{
 				strcpy (string + stringlength, entry);
 				stringlength += j;
 			}
-			yofs += 20;
+			yofs += line_step;
 		}
 		yofs += 10;
 		Com_sprintf (entry, sizeof(entry),
@@ -944,7 +1000,7 @@ void RejoinScoreboardMessage (edict_t *ent)
 	stringlength = 0;
 	yofs = 100;
 
-	KPX_AppendMotdBrandHeader (string, &stringlength, &yofs);
+	KPX_AppendMotdBrandHeader (ent, string, &stringlength, &yofs);
 	yofs += 10;
 
 	Com_sprintf (entry, sizeof(entry),
