@@ -1,5 +1,6 @@
 #include "g_local.h"
 #include "file.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <sys/stat.h>
 
@@ -378,6 +379,11 @@ skiprconx:
 				else
 					continue;
 				kp_strlwr(maplist[num_maps]); // prevent MAX_GLTEXTURES errors caused by uppercase letters in the map vote pic names
+				if (MM_IsKpq2Disallowed(maplist[num_maps]))
+				{
+					gi.dprintf("info: omitting kpq2 map \"%s\" on non-kpq2 server\n", maplist[num_maps]);
+					continue;
+				}
 				if (!CheckFileExists(va("maps/%s.bsp", maplist[num_maps])))
 				{
 					if (kpded2)
@@ -412,6 +418,37 @@ skipmaps:
 #else
 #include <unistd.h>
 #endif
+
+static qboolean MM_StrContainsI(const char *hay, const char *needle)
+{
+	size_t nlen;
+	const char *p;
+
+	if (!hay || !needle || !needle[0])
+		return false;
+	nlen = strlen(needle);
+	for (p = hay; *p; p++)
+	{
+		size_t k = 0;
+		while (k < nlen && p[k] && tolower((unsigned char)p[k]) == tolower((unsigned char)needle[k]))
+			k++;
+		if (k == nlen)
+			return true;
+	}
+	return false;
+}
+
+qboolean MM_IsKpq2Disallowed(const char *mapname)
+{
+	cvar_t *game_dir;
+
+	if (!MM_StrContainsI(mapname, "kpq2"))
+		return false;
+	game_dir = gi.cvar("game", "", 0);
+	if (game_dir && game_dir->string[0] && MM_StrContainsI(game_dir->string, "kpq2"))
+		return false;
+	return true;
+}
 
 qboolean CheckFileExists(const char *file)
 {

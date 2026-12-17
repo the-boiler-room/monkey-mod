@@ -2416,6 +2416,9 @@ qboolean ValidMap (char *mapname)
 {
 	int		i;
 
+	if (MM_IsKpq2Disallowed (mapname))
+		return false;
+
 	if (num_maps && fixed_gametype)
 	{
 		for (i=0; i<num_maps; i++)
