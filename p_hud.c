@@ -108,7 +108,7 @@ static void KPX_AppendMotdBrandHeader (edict_t *ent, char *string, int *stringle
 		*stringlength += j;
 		*yofs += 20;
 
-		Com_sprintf (mm_line, sizeof(mm_line), "%s %s", gameheader[0], gameheader[1]);
+		Com_sprintf (mm_line, sizeof(mm_line), "Based on %s %s", gameheader[0], gameheader[1]);
 		Com_sprintf (entry, sizeof(entry),
 			"xm %i yv %i dmstr 863 \"%s\" ",
 			-5 * (int)strlen (mm_line), *yofs + -60-49, mm_line);
@@ -135,6 +135,283 @@ static void KPX_AppendMotdBrandHeader (edict_t *ent, char *string, int *stringle
 			*yofs += 20;
 		}
 	}
+}
+
+static void KPX_AppendMotdBody (char *string, int *stringlength, int max_layout,
+	int *yofs, int footer_reserve, const char *seperator)
+{
+	char	full_buf[2048];
+	int		full_len = 0;
+	int		full_yofs = *yofs;
+	char	entry[512];
+	int		i, j;
+
+	full_buf[0] = 0;
+	full_yofs += 10;
+	Com_sprintf (entry, sizeof(entry),
+		"xm %i yv %i dmstr 772 \"%s\" ",
+		-5 * (int)strlen (seperator), full_yofs + -60-49, seperator);
+	j = (int)strlen (entry);
+	if (full_len + j < (int)sizeof(full_buf))
+	{
+		strcpy (full_buf + full_len, entry);
+		full_len += j;
+	}
+	full_yofs += 30;
+
+	if (num_MOTD_lines)
+	{
+		int last_xm = -5 * (int)strlen (seperator);
+		int line_step = (num_MOTD_lines >= 5) ? 17 : 20;
+		for (i = 0; i < num_MOTD_lines; i++)
+		{
+			char trimmed[80];
+			int orig_len, tlen, lead = 0, xm;
+			const char *p;
+
+			strncpy (trimmed, MOTD[i], sizeof(trimmed) - 1);
+			trimmed[sizeof(trimmed) - 1] = 0;
+			orig_len = (int)strlen (trimmed);
+			while (orig_len > 0 && (trimmed[orig_len - 1] == '\r' || trimmed[orig_len - 1] == '\n'))
+				trimmed[--orig_len] = 0;
+			tlen = orig_len;
+			while (tlen > 0 && (trimmed[tlen - 1] == ' ' || trimmed[tlen - 1] == '\t'))
+				trimmed[--tlen] = 0;
+			if (tlen == 0)
+			{
+				full_yofs += line_step;
+				continue;
+			}
+			p = trimmed;
+			while (*p == ' ')
+			{
+				lead++;
+				p++;
+			}
+			xm = -5 * orig_len + lead * 10;
+			if (xm != last_xm)
+			{
+				Com_sprintf (entry, sizeof(entry),
+					"xm %i yv %i dmstr 953 \"%s\" ",
+					xm, full_yofs + -60-49, p);
+				last_xm = xm;
+			}
+			else
+			{
+				Com_sprintf (entry, sizeof(entry),
+					"yv %i dmstr 953 \"%s\" ",
+					full_yofs + -60-49, p);
+			}
+			j = (int)strlen (entry);
+			if (full_len + j < (int)sizeof(full_buf))
+			{
+				strcpy (full_buf + full_len, entry);
+				full_len += j;
+			}
+			full_yofs += line_step;
+		}
+		full_yofs += 10;
+		Com_sprintf (entry, sizeof(entry),
+			"xm %i yv %i dmstr 772 \"%s\" ",
+			-5 * (int)strlen (seperator), full_yofs + -60-49, seperator);
+		j = (int)strlen (entry);
+		if (full_len + j < (int)sizeof(full_buf))
+		{
+			strcpy (full_buf + full_len, entry);
+			full_len += j;
+		}
+		full_yofs += 30;
+	}
+
+	if (*stringlength + full_len + footer_reserve < max_layout)
+	{
+		strcpy (string + *stringlength, full_buf);
+		*stringlength += full_len;
+		*yofs = full_yofs;
+		return;
+	}
+
+	/* Compact vanilla-safe mode (fits full ASCII art + footer inside 1024-byte vanilla cap):
+	 * clean vertical spacing instead of ==== bars, tagline in dmstr 953, ASCII art paired
+	 * 2-lines-per-token in vanilla cstring (<= 126 chars, exact center alignment). */
+	*yofs += 16;
+	if (num_MOTD_lines)
+	{
+		int start_art = 0;
+		int emitted_xm = 0;
+
+		if (num_MOTD_lines >= 4 && MOTD[0][0] != ' ' && MOTD[0][0] != '|' && MOTD[0][0] != '\\' && MOTD[0][0] != '_')
+		{
+			char tag[80];
+			int tlen;
+			strncpy (tag, MOTD[0], sizeof(tag) - 1);
+			tag[sizeof(tag) - 1] = 0;
+			tlen = (int)strlen (tag);
+			while (tlen > 0 && (tag[tlen - 1] == '\r' || tag[tlen - 1] == '\n' || tag[tlen - 1] == ' ' || tag[tlen - 1] == '\t'))
+				tag[--tlen] = 0;
+			if (tlen > 0)
+			{
+				Com_sprintf (entry, sizeof(entry),
+					"xm %i yv %i dmstr 953 \"%s\" ",
+					-5 * tlen, *yofs + -60-49, tag);
+				j = (int)strlen (entry);
+				if (*stringlength + j < max_layout)
+				{
+					strcpy (string + *stringlength, entry);
+					*stringlength += j;
+				}
+				*yofs += 22;
+				start_art = 1;
+			}
+		}
+
+		i = start_art;
+		while (i < num_MOTD_lines)
+		{
+			char chunk[128];
+			int clen = 0;
+			int lines_in_chunk = 0;
+			int chunk_y = *yofs;
+
+			chunk[0] = 0;
+			while (i < num_MOTD_lines)
+			{
+				char raw[80];
+				int rlen, lead = 0, trail = 0, sym, slen, k;
+				const char *src;
+
+				strncpy (raw, MOTD[i], sizeof(raw) - 1);
+				raw[sizeof(raw) - 1] = 0;
+				rlen = (int)strlen (raw);
+				while (rlen > 0 && (raw[rlen - 1] == '\r' || raw[rlen - 1] == '\n'))
+					raw[--rlen] = 0;
+				while (lead < rlen && raw[lead] == ' ')
+					lead++;
+				if (lead == rlen)
+				{
+					if (lines_in_chunk > 0)
+						break;
+					*yofs += 8;
+					chunk_y = *yofs;
+					i++;
+					continue;
+				}
+				while (trail < rlen && raw[rlen - 1 - trail] == ' ')
+					trail++;
+				sym = (lead < trail) ? lead : trail;
+				src = raw + sym;
+				slen = rlen - 2 * sym;
+
+				if (lines_in_chunk > 0 && clen + 1 + slen > 126)
+					break;
+				if (lines_in_chunk == 0 && slen > 126)
+					slen = 126;
+
+				if (lines_in_chunk > 0)
+					chunk[clen++] = '\n';
+				for (k = 0; k < slen; k++)
+					chunk[clen++] = (src[k] == '"') ? '\'' : src[k];
+				chunk[clen] = 0;
+				lines_in_chunk++;
+				i++;
+			}
+
+			if (lines_in_chunk > 0)
+			{
+				if (!emitted_xm)
+				{
+					Com_sprintf (entry, sizeof(entry),
+						"xm -160 yv %i cstring \"%s\" ",
+						chunk_y + -60-49, chunk);
+					emitted_xm = 1;
+				}
+				else
+				{
+					Com_sprintf (entry, sizeof(entry),
+						"yv %i cstring \"%s\" ",
+						chunk_y + -60-49, chunk);
+				}
+				j = (int)strlen (entry);
+				if (*stringlength + j < max_layout)
+				{
+					strcpy (string + *stringlength, entry);
+					*stringlength += j;
+				}
+				*yofs = chunk_y + lines_in_chunk * 8;
+			}
+		}
+		*yofs += 16;
+	}
+}
+
+static int GetGameModeMessageCompact (char *entry, int yofs)
+{
+	const char *weapons, *teams, *p;
+	char line1[96], line2[96], chunk[128];
+	edict_t *admin;
+
+	if (dm_realmode->value == 3)
+		weapons = "Instagib";
+	else if (dm_realmode->value == 2)
+		weapons = "Rocket";
+	else if (dm_realmode->value)
+		weapons = "Realmode";
+	else
+		weapons = "";
+	if ((int)teamplay->value == 1)
+		teams = "Bagman";
+	else if ((int)teamplay->value == TM_GANGBANG)
+		teams = "Team Deathmatch";
+	else
+	{
+		teams = "Deathmatch";
+		if (!weapons[0])
+			weapons = "Standard";
+	}
+	if (weapons[0])
+		Com_sprintf (line1, sizeof(line1), "This server is running %s %s", weapons, teams);
+	else
+		Com_sprintf (line1, sizeof(line1), "This server is running %s", teams);
+
+	if (level.modeset == MATCH)
+		p = "in match mode. Please don't join in.";
+	else if (level.modeset == MATCHSETUP)
+		p = "in match setup mode.";
+	else if (level.modeset == MATCHCOUNT)
+		p = "and a match is about to start.";
+	else
+		p = "in public mode, so please join in.";
+	Com_sprintf (line2, sizeof(line2), "%s", p);
+
+	Com_sprintf (chunk, sizeof(chunk), "%s\n%s", line1, line2);
+	Com_sprintf (entry, 1024, "xm -160 yv %i cstring \"%s\" ", yofs + -60-49, chunk);
+	yofs += 18;
+
+	chunk[0] = 0;
+	if (level.modeset == PREGAME)
+		strcat (chunk, "The game will start shortly.");
+	admin = GetAdmin ();
+	if (admin || level.modeset == MATCHSETUP)
+	{
+		char temp[96];
+		if (admin)
+			Com_sprintf (temp, sizeof(temp), "Your admin is %s", admin->client->pers.netname);
+		else
+			strcpy (temp, "No one currently has admin");
+		if (chunk[0])
+			strcat (chunk, "\n");
+		if (strlen (chunk) + strlen (temp) < 126)
+			strcat (chunk, temp);
+	}
+	if (chunk[0])
+	{
+		char tail[192];
+		Com_sprintf (tail, sizeof(tail), "yv %i cstring \"%s\" ", yofs + -60-49, chunk);
+		strcat (entry, tail);
+		yofs += (strchr (chunk, '\n') ? 18 : 10);
+	}
+	yofs += 10;
+	return yofs;
 }
 
 static const char *weapnames[9] = { "Pipe", "Pist", "Shot", "Tomm", "HMG", "GL", "RL", "Flam", "Lasr" };
@@ -856,79 +1133,9 @@ void MOTDScoreboardMessage (edict_t *ent)
 		yofs = 0;
 
 	KPX_AppendMotdBrandHeader (ent, string, &stringlength, &yofs);
-	yofs += 10;
 
-	Com_sprintf (entry, sizeof(entry),
-		"xm %i yv %i dmstr 772 \"%s\" ",
-		-5*strlen(seperator), yofs + -60-49, seperator );
-	j = strlen(entry);
-	strcpy (string + stringlength, entry);
-	stringlength += j;
-	yofs += 30;
-
-	if (num_MOTD_lines)
-	{
-		int last_xm = -5 * (int)strlen (seperator);
-		int line_step = (num_MOTD_lines >= 5) ? 17 : 20;
-		for (i=0; i<num_MOTD_lines; i++)
-		{
-			char trimmed[80];
-			int orig_len, tlen, lead = 0, xm;
-			const char *p;
-
-			strncpy (trimmed, MOTD[i], sizeof(trimmed) - 1);
-			trimmed[sizeof(trimmed) - 1] = 0;
-			orig_len = (int)strlen (trimmed);
-			while (orig_len > 0 && (trimmed[orig_len - 1] == '\r' || trimmed[orig_len - 1] == '\n'))
-				trimmed[--orig_len] = 0;
-			tlen = orig_len;
-			while (tlen > 0 && (trimmed[tlen - 1] == ' ' || trimmed[tlen - 1] == '\t'))
-				trimmed[--tlen] = 0;
-			if (tlen == 0)
-			{
-				yofs += line_step;
-				continue;
-			}
-			p = trimmed;
-			while (*p == ' ')
-			{
-				lead++;
-				p++;
-			}
-			xm = -5 * orig_len + lead * 10;
-			if (xm != last_xm)
-			{
-				Com_sprintf (entry, sizeof(entry),
-					"xm %i yv %i dmstr 953 \"%s\" ",
-					xm, yofs + -60-49, p);
-				last_xm = xm;
-			}
-			else
-			{
-				Com_sprintf (entry, sizeof(entry),
-					"yv %i dmstr 953 \"%s\" ",
-					yofs + -60-49, p);
-			}
-			j = strlen(entry);
-			if (stringlength + j < max_layout)
-			{
-				strcpy (string + stringlength, entry);
-				stringlength += j;
-			}
-			yofs += line_step;
-		}
-		yofs += 10;
-		Com_sprintf (entry, sizeof(entry),
-			"xm %i yv %i dmstr 772 \"%s\" ",
-			-5*strlen(seperator), yofs + -60-49, seperator );
-		j = strlen(entry);
-		if (stringlength + j < max_layout)
-		{
-			strcpy (string + stringlength, entry);
-			stringlength += j;
-		}
-		yofs += 30;
-	}
+	GetGameModeMessage (entry, yofs + 200);
+	KPX_AppendMotdBody (string, &stringlength, max_layout, &yofs, (int)strlen (entry) + 8, seperator);
 
 	i = GetGameModeMessage(entry, yofs);
 	j = strlen(entry);
@@ -937,6 +1144,17 @@ void MOTDScoreboardMessage (edict_t *ent)
 		strcpy (string + stringlength, entry);
 		stringlength += j;
 		yofs = i;
+	}
+	else
+	{
+		i = GetGameModeMessageCompact (entry, yofs);
+		j = (int)strlen (entry);
+		if (stringlength + j < max_layout)
+		{
+			strcpy (string + stringlength, entry);
+			stringlength += j;
+			yofs = i;
+		}
 	}
 
 	if (ent->client->pers.version < 121)

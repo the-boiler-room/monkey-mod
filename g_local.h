@@ -78,7 +78,7 @@
 #define PLAYING				0
 
 #define	GAMEVERSION	"Monkey Mod v2.1 beta"
-#define KPX_FALLBACK_VERSION "0.4.21"
+#define KPX_FALLBACK_VERSION "0.4.26"
 const char *KPX_GetServerVersion (void);
 
 // protocol bytes that can be directly added to messages
