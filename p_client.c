@@ -121,7 +121,7 @@ static void KPX_PrintKillerStats (edict_t *victim, edict_t *attacker)
 	if (!victim || !victim->client || !attacker || !attacker->client)
 		return;
 
-	show_health = (enable_killerhealth || (sv_killer_health && sv_killer_health->value != 0.0f)) ? true : false;
+	show_health = (sv_killer_health && sv_killer_health->value != 0.0f) ? true : false;
 	show_armor = (sv_killer_armor && sv_killer_armor->value != 0.0f) ? true : false;
 	if (!show_health && !show_armor)
 		return;

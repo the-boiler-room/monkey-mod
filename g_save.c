@@ -304,7 +304,7 @@ void InitGame (void)
 	sv_visual_armor = gi.cvar ("sv_visual_armor", "1", 0);
 #endif
 	sv_killer_armor = gi.cvar ("sv_killer_armor", "1", 0);
-	sv_killer_health = gi.cvar ("sv_killer_health", "0", 0);
+	sv_killer_health = gi.cvar ("sv_killer_health", "1", 0);
 	sv_respawn_time = gi.cvar ("sv_respawn_time", "1.0", 0);
 	sv_item_timers = gi.cvar ("sv_item_timers", "1", 0);
 	sv_respawn_armor = gi.cvar ("sv_respawn_armor", "-1", 0);
