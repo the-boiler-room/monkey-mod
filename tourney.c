@@ -211,6 +211,7 @@ void Start_Match ()
 	for_each_player(self, i)
 	{
 		gi.centerprintf(self, "The match has begun!");
+		self->client->pers.idle = 0;
 		self->client->resp.is_spawn = false;
 	}
 	gi.dprintf("The match has begun!\n");
@@ -246,6 +247,7 @@ void Start_Pub ()
 			gi.centerprintf(self, "Auto-balanced to %s!\nLet the fun begin!", team_names[self->client->pers.team]);
 		else
 			gi.centerprintf(self, "Let the fun begin!");
+		self->client->pers.idle = 0;
 		self->client->resp.is_spawn = false;
 	}
 	gi.dprintf("Let the fun begin!\n");
