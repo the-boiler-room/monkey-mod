@@ -239,6 +239,7 @@ void InitGame (void)
 	no_spec = gi.cvar ("no_spec", "0", 0);
 	no_shadows = gi.cvar ("no_shadows", "0", 0);
 	no_zoom = gi.cvar ("no_zoom", "0", 0);
+	gi.cvar ("sv_kpx_vr_cmds", "1", 0);
 
 	maxclients = gi.cvar ("maxclients", "4", CVAR_SERVERINFO | CVAR_LATCH);
 //	deathmatch = gi.cvar ("deathmatch", "0", CVAR_LATCH);

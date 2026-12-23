@@ -1760,6 +1760,12 @@ void ClientBegin (edict_t *ent)
 		gi.WriteString(va("\177p upd %d\r\n", framerate));
 		gi.unicast(ent, true);
 	}
+	if (ent->client && ent->client->kpx_client)
+	{
+		gi.WriteByte(svc_stufftext);
+		gi.WriteString("\177p vrapi 1\n");
+		gi.unicast(ent, true);
+	}
 
 // Papa - either show rejoin or MOTD scoreboards
 	if (ent->client->showscores != SCORE_REJOIN || !level.player_num)

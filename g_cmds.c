@@ -1085,8 +1085,8 @@ void Cmd_WeapPrev_f (edict_t *ent)
 	if (!cl->pers.weapon)
 		return;
 
-	// Ridah, if already changing weapons, start from the next weapon, for faster cycling
-	if (cl->weaponstate == WEAPON_DROPPING)
+	// Start from queued weapon (if any) so rapid swipes advance smoothly every tap
+	if (cl->newweapon)
 		selected_weapon = ITEM_INDEX(cl->newweapon);
 	else
 		selected_weapon = ITEM_INDEX(cl->pers.weapon);
@@ -1106,19 +1106,31 @@ void Cmd_WeapPrev_f (edict_t *ent)
 		if (! (it->flags & IT_WEAPON) )
 			continue;
 
+		if (newweapon && it == cl->pers.weapon)
+		{
+			cl->newweapon = NULL;
+			if (it->icon && it->icon[0])
+			{
+				cl->ps.stats[STAT_CASH_PICKUP] = 0;
+				cl->ps.stats[STAT_PICKUP_ICON] = gi.imageindex(it->icon);
+				cl->ps.stats[STAT_PICKUP_STRING] = KPX_CS_ITEMS() + ITEM_INDEX(it);
+				cl->pickup_msg_time = level.time + 3.0;
+			}
+			return;
+		}
+
 		it->use (ent, it);
 		if (cl->newweapon != newweapon)
 		{
 			it = cl->newweapon;
-			// Ridah, show the current weapon on the hud, for easy scrolling
-			if (!strstr(it->icon, "pipe"))
+			// Show the weapon being readied at the bottom HUD (including Pipe)
+			if (it && it->icon && it->icon[0])
 			{
+				cl->ps.stats[STAT_CASH_PICKUP] = 0;
 				cl->ps.stats[STAT_PICKUP_ICON] = gi.imageindex(it->icon);
 				cl->ps.stats[STAT_PICKUP_STRING] = KPX_CS_ITEMS() + ITEM_INDEX(it);
-				cl->pickup_msg_time = level.time + 5.5;
+				cl->pickup_msg_time = level.time + 3.0;
 			}
-			else
-				cl->pickup_msg_time = 0;
 
 			return;	// successful
 		}
@@ -1194,16 +1206,21 @@ void KPX_UpdateDoorHold (edict_t *ent)
 	(void)ent;
 }
 
+static qboolean kpx_activate_did_something = false;
+
 void Cmd_Activate_f (edict_t *ent)
 {
 	edict_t		*trav, *best;
 	float		best_dist=9999, this_dist;
+
+	kpx_activate_did_something = false;
 
 	if (ent->client->showscores == SCORE_REJOIN)
 		return;
 
 	if (ent->movetype == MOVETYPE_NOCLIP)
 	{
+		kpx_activate_did_something = true;
 		if (ent->client->pers.spectator == SPECTATING && (level.modeset == PUBLIC || level.modeset == MATCH))
 		{
 			if (level.modeset == MATCH && no_spec->value && !ent->client->pers.admin && !ent->client->pers.rconx[0])
@@ -1258,6 +1275,8 @@ void Cmd_Activate_f (edict_t *ent)
 		{
 			int     index;
 			gitem_t *item;
+
+			kpx_activate_did_something = true;
 			
 			ent->client->pers.currentcash += best->currentcash;
 			//cprintf (ent, PRINT_HIGH, "%i dollars found\n", best->currentcash);
@@ -1359,6 +1378,7 @@ void Cmd_Activate_f (edict_t *ent)
 			total_xfer = cash_xfer + bag_xfer;
 			if (total_xfer > 0)
 			{
+				kpx_activate_did_something = true;
 				mate->client->ps.stats[STAT_CASH_PICKUP] = total_xfer;
 				mate->client->bonus_alpha = 0.25f;
 				mate->client->bonus_alpha_color = 2;
@@ -1488,6 +1508,7 @@ startyourtriggers:
 
 			target = toptarget;	
 			toptarget = NULL;
+			kpx_activate_did_something = true;
 	
 	// END JOSEPH
 
@@ -1719,6 +1740,13 @@ void Cmd_Flashlight_f (edict_t *ent)
 		G_FreeEdict(ent->client->flashlight);
 		ent->client->flashlight = NULL;
 	}
+
+	if (ent->client->kpx_client)
+	{
+		gi.WriteByte (svc_stufftext);
+		gi.WriteString (ent->client->flashlight ? "\177p vrfl 1\n" : "\177p vrfl 0\n");
+		gi.unicast (ent, true);
+	}
 }
 
 
@@ -1739,8 +1767,8 @@ void Cmd_WeapNext_f (edict_t *ent)
 	if (!cl->pers.weapon)
 		return;
 
-	// Ridah, if already changing weapons, start from the next weapon, for faster cycling
-	if (cl->weaponstate == WEAPON_DROPPING)
+	// Start from queued weapon (if any) so rapid swipes advance smoothly every tap
+	if (cl->newweapon)
 		selected_weapon = ITEM_INDEX(cl->newweapon);
 	else
 		selected_weapon = ITEM_INDEX(cl->pers.weapon);
@@ -1760,19 +1788,31 @@ void Cmd_WeapNext_f (edict_t *ent)
 		if (! (it->flags & IT_WEAPON) )
 			continue;
 
+		if (newweapon && it == cl->pers.weapon)
+		{
+			cl->newweapon = NULL;
+			if (it->icon && it->icon[0])
+			{
+				cl->ps.stats[STAT_CASH_PICKUP] = 0;
+				cl->ps.stats[STAT_PICKUP_ICON] = gi.imageindex(it->icon);
+				cl->ps.stats[STAT_PICKUP_STRING] = KPX_CS_ITEMS() + ITEM_INDEX(it);
+				cl->pickup_msg_time = level.time + 3.0;
+			}
+			return;
+		}
+
 		it->use (ent, it);
 		if (cl->newweapon != newweapon)
 		{
 			it = cl->newweapon;
-			// Ridah, show the current weapon on the hud, for easy scrolling
-			if (!strstr(it->icon, "pipe"))
+			// Show the weapon being readied at the bottom HUD (including Pipe)
+			if (it && it->icon && it->icon[0])
 			{
+				cl->ps.stats[STAT_CASH_PICKUP] = 0;
 				cl->ps.stats[STAT_PICKUP_ICON] = gi.imageindex(it->icon);
 				cl->ps.stats[STAT_PICKUP_STRING] = KPX_CS_ITEMS() + ITEM_INDEX(it);
-				cl->pickup_msg_time = level.time + 5.5;
+				cl->pickup_msg_time = level.time + 3.0;
 			}
-			else
-				cl->pickup_msg_time = 0;
 
 			return;	// successful
 		}
@@ -1810,15 +1850,14 @@ void Cmd_WeapLast_f (edict_t *ent)
 	if (cl->newweapon != newweapon && cl->newweapon)
 	{
 		it = cl->newweapon;
-		// Ridah, show the current weapon on the hud, for easy scrolling
-		if (!strstr(it->icon, "pipe"))
+		// Show the weapon being readied at the bottom HUD (including Pipe)
+		if (it->icon && it->icon[0])
 		{
+			cl->ps.stats[STAT_CASH_PICKUP] = 0;
 			cl->ps.stats[STAT_PICKUP_ICON] = gi.imageindex(it->icon);
 			cl->ps.stats[STAT_PICKUP_STRING] = KPX_CS_ITEMS() + ITEM_INDEX(it);
-			cl->pickup_msg_time = level.time + 5.5;
+			cl->pickup_msg_time = level.time + 3.0;
 		}
-		else
-			cl->pickup_msg_time = 0;
 	}
 }
 
@@ -3431,6 +3470,64 @@ void ErrorMSGBox(edict_t *ent, char *msg)
     gi.unicast(ent, true);
 }
 
+extern void Blackjack_Hit (edict_t *ent, vec3_t vorigin, int damage);
+extern void Crowbar_Hit (edict_t *ent, vec3_t vorigin, int damage);
+
+static void Cmd_VRActOrReload_f (edict_t *ent)
+{
+	if (!ent || !ent->client || ent->deadflag || ent->health <= 0)
+		return;
+	kpx_activate_did_something = false;
+	Cmd_Activate_f (ent);
+	if (!kpx_activate_did_something)
+		Cmd_Reload_f (ent);
+}
+
+static void Cmd_VRLeftTrigger_f (edict_t *ent)
+{
+	if (!ent || !ent->client || ent->deadflag || ent->health <= 0)
+		return;
+	Cmd_Flashlight_f (ent);
+}
+
+static void Cmd_VRMelee_f (edict_t *ent)
+{
+	static float vr_melee_next[256];
+	int slot;
+	qboolean is_crowbar;
+	int damage;
+
+	if (!ent || !ent->client || ent->deadflag || ent->health <= 0)
+		return;
+	if (!ent->client->pers.weapon)
+		return;
+	if (ent->solid == SOLID_NOT || ent->movetype == MOVETYPE_NOCLIP || ent->client->pers.spectator == SPECTATING)
+		return;
+	if (ent->client->ps.pmove.pm_type >= PM_DEAD)
+		return;
+	slot = (int)(ent - g_edicts) - 1;
+	if (slot < 0 || slot >= 256)
+		return;
+	if (vr_melee_next[slot] > level.time + 2.0f)
+		vr_melee_next[slot] = 0.0f;
+	if (level.time < vr_melee_next[slot])
+		return;
+	vr_melee_next[slot] = level.time + 0.45f;
+
+	is_crowbar = (ent->client->pers.weapon->pickup_name
+		&& !Q_stricmp (ent->client->pers.weapon->pickup_name, "Crowbar")) ? true : false;
+	if (is_crowbar)
+	{
+		damage = deathmatch_value ? 50 : 12;
+		Crowbar_Hit (ent, vec3_origin, damage);
+	}
+	else
+	{
+		damage = deathmatch_value ? ((sv_melee_balance && sv_melee_balance->value) ? 25 : 10) : 8;
+		Blackjack_Hit (ent, vec3_origin, damage);
+	}
+}
+
 /*
 =================
 ClientCommand
@@ -3669,6 +3766,12 @@ void ClientCommand (edict_t *ent)
 	// RAFAEL 01-11-99
 	else if (Q_stricmp (cmd, "reload") == 0)
 		Cmd_Reload_f (ent);
+	else if (Q_stricmp (cmd, "vr_act_or_reload") == 0)
+		Cmd_VRActOrReload_f (ent);
+	else if (Q_stricmp (cmd, "vr_left_trigger") == 0)
+		Cmd_VRLeftTrigger_f (ent);
+	else if (Q_stricmp (cmd, "vr_melee") == 0)
+		Cmd_VRMelee_f (ent);
 	// END 01-11-99	
 	else if (Q_stricmp (cmd, "weaplast") == 0)
 		Cmd_WeapLast_f (ent);
