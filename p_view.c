@@ -1843,6 +1843,52 @@ Called for each player at the end of the server frame
 and right after spawning
 =================
 */
+static void KPX_VRSyncClientFrame (edict_t *ent)
+{
+	static int   vr_api_sent[256];
+	static int   vr_last_fl[256];
+	static int   vr_last_ef[256];
+	static float vr_last_time = -1.0f;
+	int slot, cur_fl, cur_ef;
+
+	if (!ent || !ent->inuse || !ent->client)
+		return;
+	if (level.framenum <= 2 || level.time < vr_last_time - 0.05f || level.time > vr_last_time + 1.5f)
+	{
+		memset (vr_api_sent, 0, sizeof(vr_api_sent));
+		memset (vr_last_fl, 0, sizeof(vr_last_fl));
+		memset (vr_last_ef, 0, sizeof(vr_last_ef));
+	}
+	vr_last_time = level.time;
+	slot = (int)(ent - g_edicts) - 1;
+	if (slot < 0 || slot >= 256)
+		return;
+	if (!ent->client->kpx_client)
+		return;
+	cur_ef = ent->client->resp.enterframe + 1;
+	if (vr_last_ef[slot] != cur_ef)
+	{
+		vr_last_ef[slot] = cur_ef;
+		vr_api_sent[slot] = 0;
+		vr_last_fl[slot] = 0;
+	}
+	if (!vr_api_sent[slot])
+	{
+		vr_api_sent[slot] = 1;
+		gi.WriteByte (svc_stufftext);
+		gi.WriteString ("\177p vrapi 1\n");
+		gi.unicast (ent, true);
+	}
+	cur_fl = (ent->health > 0 && ent->client->flashlight != NULL) ? 2 : 1;
+	if (vr_last_fl[slot] != cur_fl)
+	{
+		vr_last_fl[slot] = cur_fl;
+		gi.WriteByte (svc_stufftext);
+		gi.WriteString ((cur_fl == 2) ? "\177p vrfl 1\n" : "\177p vrfl 0\n");
+		gi.unicast (ent, true);
+	}
+}
+
 void ClientEndServerFrame (edict_t *ent)
 {
 	float	bobtime;
@@ -1850,6 +1896,7 @@ void ClientEndServerFrame (edict_t *ent)
 
 	current_player = ent;
 	current_client = ent->client;
+	KPX_VRSyncClientFrame (ent);
 
 	if (ent->client->chase_target)
 	{

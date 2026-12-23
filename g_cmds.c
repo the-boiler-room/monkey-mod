@@ -3472,6 +3472,126 @@ void ErrorMSGBox(edict_t *ent, char *msg)
 
 extern void Blackjack_Hit (edict_t *ent, vec3_t vorigin, int damage);
 extern void Crowbar_Hit (edict_t *ent, vec3_t vorigin, int damage);
+extern qboolean fire_blackjack (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick, int mod);
+extern qboolean fire_crowbar (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick, int mod);
+
+static void KPX_VRClampPointToBox (const vec3_t pt, const vec3_t bmin, const vec3_t bmax, vec3_t out)
+{
+	int i;
+	for (i = 0; i < 3; i++)
+	{
+		if (pt[i] < bmin[i]) out[i] = bmin[i];
+		else if (pt[i] > bmax[i]) out[i] = bmax[i];
+		else out[i] = pt[i];
+	}
+}
+
+static void KPX_VRMeleeHit (edict_t *ent, vec3_t head_angles, vec3_t hand_off,
+	qboolean has_hand_off, int damage, int kick, int mod)
+{
+	vec3_t head_fwd, hfwd, chest_org, hand_org;
+	float reach = (mod == MOD_CROWBAR && deathmatch_value) ? 68.0f : 62.0f;
+	edict_t *best = NULL;
+	vec3_t best_pt;
+	float best_score = 1e9f;
+	int i;
+
+	AngleVectors (head_angles, head_fwd, NULL, NULL);
+	VectorSet (hfwd, head_fwd[0], head_fwd[1], 0.0f);
+	if (VectorNormalize (hfwd) < 0.01f)
+	{
+		vec3_t yaw_ang = { 0.0f, head_angles[YAW], 0.0f };
+		AngleVectors (yaw_ang, hfwd, NULL, NULL);
+	}
+
+	VectorCopy (ent->s.origin, chest_org);
+	chest_org[2] += (ent->viewheight > 0) ? ((float)ent->viewheight * 0.72f) : 24.0f;
+	if (has_hand_off)
+		VectorAdd (ent->s.origin, hand_off, hand_org);
+	else
+		VectorMA (chest_org, 20.0f, head_fwd, hand_org);
+
+	for (i = 1; i < globals.num_edicts; i++)
+	{
+		edict_t *t = &g_edicts[i];
+		vec3_t cp_chest, cp_hand, hit_pt, to_h;
+		float d_chest, d_hand, hdist, dot_h, d_min, score;
+		qboolean point_blank;
+		trace_t wtr;
+
+		if (!t->inuse || t == ent || !t->takedamage || t->health <= 0 || t->solid == SOLID_NOT)
+			continue;
+		if (!t->client && !(t->svflags & SVF_MONSTER))
+			continue;
+		if (teamplay->value && (((int)dmflags->value) & DF_NO_FRIENDLY_FIRE) && OnSameTeam (ent, t))
+			continue;
+
+		KPX_VRClampPointToBox (chest_org, t->absmin, t->absmax, cp_chest);
+		KPX_VRClampPointToBox (hand_org,  t->absmin, t->absmax, cp_hand);
+		d_chest = VectorDistance (chest_org, cp_chest);
+		d_hand  = VectorDistance (hand_org,  cp_hand);
+		if (d_chest > reach && d_hand > 34.0f)
+			continue;
+
+		VectorSet (to_h, t->s.origin[0] - ent->s.origin[0], t->s.origin[1] - ent->s.origin[1], 0.0f);
+		hdist = VectorNormalize (to_h);
+		dot_h = (hdist > 1.0f) ? DotProduct (hfwd, to_h) : 1.0f;
+		point_blank = (d_chest <= 24.0f || d_hand <= 22.0f) ? true : false;
+		if (!point_blank && dot_h < 0.25f)
+			continue;
+
+		if (d_hand <= 34.0f)
+			VectorCopy (cp_hand, hit_pt);
+		else
+			VectorCopy (cp_chest, hit_pt);
+
+		wtr = gi.trace (chest_org, NULL, NULL, hit_pt, ent, MASK_SOLID);
+		if (wtr.fraction < 0.98f)
+			continue;
+
+		d_min = (d_hand < d_chest) ? d_hand : d_chest;
+		score = d_min - dot_h * 16.0f;
+		if (!best || score < best_score)
+		{
+			best = t;
+			best_score = score;
+			VectorCopy (hit_pt, best_pt);
+		}
+	}
+
+	if (best)
+	{
+		vec3_t hit_dir, hit_norm;
+		int hit_dmg = damage;
+		if (ent->client->quad_framenum > level.framenum)
+			hit_dmg *= 4;
+		if (deathmatch_value && sv_melee_balance && sv_melee_balance->value && best->client && !infront (best, ent))
+			hit_dmg *= 2;
+		if (best->client)
+			best->client->kick_angles[0] = infront (best, ent) ? (float)(-hit_dmg) : (float)(hit_dmg);
+		VectorSubtract (best_pt, chest_org, hit_dir);
+		if (VectorNormalize (hit_dir) < 0.01f)
+			VectorCopy (head_fwd, hit_dir);
+		VectorNegate (hit_dir, hit_norm);
+		T_Damage (best, ent, ent, hit_dir, best_pt, hit_norm, hit_dmg, kick, DAMAGE_BULLET, mod);
+		ent->client->ps.weapon_usage++;
+		gi.sound (ent, CHAN_AUTO, gi.soundindex ("weapons/melee/pipehitbody.wav"), 1, ATTN_NORM, 0);
+		gi.WriteByte (svc_muzzleflash);
+		gi.WriteShort (ent - g_edicts);
+		gi.WriteByte (mod == MOD_CROWBAR ? MZ_CROWBAR_HIT : MZ_BLACKJACK_HIT);
+		gi.multicast (ent->s.origin, MULTICAST_PVS);
+		return;
+	}
+
+	if (mod == MOD_CROWBAR)
+		fire_crowbar (ent, chest_org, head_fwd, damage, kick, mod);
+	else
+		fire_blackjack (ent, chest_org, head_fwd, damage, kick, mod);
+	gi.WriteByte (svc_muzzleflash);
+	gi.WriteShort (ent - g_edicts);
+	gi.WriteByte (mod == MOD_CROWBAR ? MZ_CROWBAR_SWING : MZ_BLACKJACK_SWING);
+	gi.multicast (ent->s.origin, MULTICAST_PVS);
+}
 
 static void Cmd_VRActOrReload_f (edict_t *ent)
 {
@@ -3496,6 +3616,8 @@ static void Cmd_VRMelee_f (edict_t *ent)
 	int slot;
 	qboolean is_crowbar;
 	int damage;
+	vec3_t head_angles, hand_off;
+	qboolean has_hand_off = false;
 
 	if (!ent || !ent->client || ent->deadflag || ent->health <= 0)
 		return;
@@ -3512,19 +3634,42 @@ static void Cmd_VRMelee_f (edict_t *ent)
 		vr_melee_next[slot] = 0.0f;
 	if (level.time < vr_melee_next[slot])
 		return;
-	vr_melee_next[slot] = level.time + 0.45f;
+	vr_melee_next[slot] = level.time + 0.35f;
+
+	if (gi.argc() >= 3)
+	{
+		head_angles[PITCH] = (float)atof(gi.argv(1));
+		head_angles[YAW]   = (float)atof(gi.argv(2));
+		head_angles[ROLL]  = 0.0f;
+	}
+	else
+	{
+		VectorCopy (ent->client->v_angle, head_angles);
+	}
+	VectorClear (hand_off);
+	if (gi.argc() >= 6)
+	{
+		float hlen;
+		hand_off[0] = (float)atof(gi.argv(3));
+		hand_off[1] = (float)atof(gi.argv(4));
+		hand_off[2] = (float)atof(gi.argv(5));
+		hlen = VectorLength (hand_off);
+		if (hlen > 48.0f && hlen > 0.01f)
+			VectorScale (hand_off, 48.0f / hlen, hand_off);
+		has_hand_off = true;
+	}
 
 	is_crowbar = (ent->client->pers.weapon->pickup_name
 		&& !Q_stricmp (ent->client->pers.weapon->pickup_name, "Crowbar")) ? true : false;
 	if (is_crowbar)
 	{
 		damage = deathmatch_value ? 50 : 12;
-		Crowbar_Hit (ent, vec3_origin, damage);
+		KPX_VRMeleeHit (ent, head_angles, hand_off, has_hand_off, damage, 2, MOD_CROWBAR);
 	}
 	else
 	{
 		damage = deathmatch_value ? ((sv_melee_balance && sv_melee_balance->value) ? 25 : 10) : 8;
-		Blackjack_Hit (ent, vec3_origin, damage);
+		KPX_VRMeleeHit (ent, head_angles, hand_off, has_hand_off, damage, 2, MOD_BLACKJACK);
 	}
 }
 
