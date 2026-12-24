@@ -7,6 +7,13 @@
 										// but that would be too many, so we have to compromise
 
 edict_t		*mdx_bbox[MAX_MDX_BBOX_ENTITIES];
+int			bbox_cnt;
+
+void MDX_Bbox_Clear (void)
+{
+	memset (mdx_bbox, 0, sizeof(mdx_bbox));
+	bbox_cnt = 0;
+}
 
 void MDX_Bbox_Init (void)
 {
@@ -29,8 +36,6 @@ void MDX_Bbox_Init (void)
 
 }
 
-int			bbox_cnt;
-
 trace_t MDX_HitCheck (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir, vec3_t point, vec3_t normal, int damage, int knockback, int dflags, int mod, vec3_t end)
 {
 	trace_t		tr;
@@ -43,7 +48,7 @@ trace_t MDX_HitCheck (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3
 
 	bbox_cnt = 0;
 
-	AngleVectors (mdx_bbox[bbox_cnt]->s.angles, forward, right, up);
+	AngleVectors (targ->s.angles, forward, right, up);
 	VectorCopy (targ->s.origin, org);
 
 	if (targ->cast_info.scale != 1.0)
@@ -177,7 +182,7 @@ void MDX_Cleanup (void)
 	
 	for (i = 0; i < (MAX_MDX_BBOX_ENTITIES); i++)
 	{
-		if (mdx_bbox[i]->solid)
+		if (mdx_bbox[i] && mdx_bbox[i]->solid)
 		{
 			gi.unlinkentity (mdx_bbox[i]);
 			mdx_bbox[i]->solid = 0;

@@ -13,6 +13,8 @@ spawn_temp_t	st;
 qboolean		kpx_active = false;
 kpx_game_limits_t kpx_limits;
 void			(*kpx_PmoveEx) (pmove_t *pmove, int origin32[3], int velocity32[3]) = NULL;
+qboolean		(*kpx_BeginFireScope) (edict_t *attacker, qboolean useping) = NULL;
+void			(*kpx_EndFireScope) (void) = NULL;
 int				kpx_num_flares = 0;
 
 int	sm_meat_index;
@@ -179,15 +181,18 @@ void ShutdownGame (void)
 	char buf[MAX_INFO_STRING];
 
 	buf[0] = 0;
-	for (i=0 ; i<maxclients->value ; i++)
+	if (g_edicts)
 	{
-		ent = g_edicts + 1 + i;
-		if (ent->inuse && ent->client->pers.rconx[0])
-			Info_SetValueForKey(buf, ent->client->pers.ip, ent->client->pers.rconx);
+		for (i=0 ; i<maxclients->value ; i++)
+		{
+			ent = g_edicts + 1 + i;
+			if (ent->inuse && ent->client->pers.rconx[0])
+				Info_SetValueForKey(buf, ent->client->pers.ip, ent->client->pers.rconx);
+		}
 	}
 	gi.cvar_set("rconx", buf);
 
-	if (keep_admin_status)
+	if (keep_admin_status && g_edicts)
 	{
 		buf[0] = 0;
 		ent = GetAdmin();
@@ -202,11 +207,26 @@ void ShutdownGame (void)
 	gi.dprintf ("==== ShutdownGame ====\n");
 
 // BEGIN:	Xatrix/Ridah/Navigator/21-mar-1998
-	NAV_PurgeActiveNodes (level.node_data);	
+	NAV_PurgeActiveNodes (level.node_data);
+	level.node_data = NULL;
 // END:		Xatrix/Ridah/Navigator/21-mar-1998
+
+	MDX_Bbox_Clear ();
+	KPX_DoorResetAll ();
+	KPX_CutsceneLevelReset ();
+	G_PhysResetLevel ();
+	P_ViewResetLevel ();
+	G_AIResetLevel ();
+	Veh_ResetAll ();
 
 	gi.FreeTags (TAG_LEVEL);
 	gi.FreeTags (TAG_GAME);
+
+	g_edicts = NULL;
+	game.clients = NULL;
+	globals.edicts = NULL;
+	globals.max_edicts = 0;
+	globals.num_edicts = 0;
 
 	gi.ClearObjectBoundsCached();	// make sure we wipe the cached list
 }
@@ -250,6 +270,106 @@ static void KPX_InitStockLimits (void)
 	kpx_limits.max_configstrings = MAX_CONFIGSTRINGS;
 }
 
+static void KPX_ClearCrossLevelEdictPointers (void)
+{
+	extern edict_t *pm_passent;
+	int i;
+
+	MDX_Bbox_Clear ();
+	KPX_DoorResetAll ();
+	KPX_CutsceneLevelReset ();
+	G_PhysResetLevel ();
+	P_ViewResetLevel ();
+	G_AIResetLevel ();
+	Veh_ResetAll ();
+	pm_passent = NULL;
+
+	if (level.node_data)
+	{
+		NAV_PurgeActiveNodes (level.node_data);
+		level.node_data = NULL;
+	}
+
+	level.current_entity = NULL;
+	level.cut_scene_trigger = NULL;
+	memset (level.characters, 0, sizeof(level.characters));
+	level.num_characters = 0;
+
+	if (game.clients)
+	{
+		for (i = 0; i < game.maxclients; i++)
+		{
+			game.clients[i].flashlight = NULL;
+			game.clients[i].chase_target = NULL;
+			game.clients[i].killer = NULL;
+			game.clients[i].kpx_last_spawn = NULL;
+			game.clients[i].kpx_door_hold_ent = NULL;
+			game.clients[i].kpx_door_hold_start = 0.0f;
+			game.clients[i].kpx_in_cutscene = false;
+		}
+	}
+}
+
+static void KPX_SetLevelMode (qboolean kpx_level_active, const kpx_game_limits_t *limits)
+{
+	int target_edicts;
+	int min_edicts;
+	int i;
+
+	if (limits)
+		kpx_limits = *limits;
+	else if (!kpx_level_active)
+		KPX_InitStockLimits ();
+
+	kpx_active = kpx_level_active ? true : false;
+
+	min_edicts = game.maxclients + BODY_QUEUE_SIZE + 1;
+	if (min_edicts < 2)
+		min_edicts = 2;
+
+	if (limits && limits->max_edicts > 0)
+		target_edicts = limits->max_edicts;
+	else
+		target_edicts = kpx_active ? kpx_limits.max_edicts : MAX_EDICTS;
+
+	if (target_edicts < min_edicts)
+		target_edicts = min_edicts;
+
+	if (!g_edicts)
+		return;
+
+	KPX_ClearCrossLevelEdictPointers ();
+
+	if (target_edicts != game.maxentities)
+	{
+		edict_t *new_edicts = (edict_t *)gi.TagMalloc (target_edicts * (int)sizeof(edict_t), TAG_GAME);
+		if (!new_edicts)
+			gi.error ("KPX_SetLevelMode: failed to allocate %i edicts", target_edicts);
+		memset (new_edicts, 0, (size_t)target_edicts * sizeof(edict_t));
+		gi.TagFree (g_edicts);
+		g_edicts = new_edicts;
+		game.maxentities = target_edicts;
+	}
+	else
+	{
+		memset (g_edicts, 0, (size_t)game.maxentities * sizeof(edict_t));
+	}
+
+	globals.edicts = g_edicts;
+	globals.edict_size = (int)sizeof(edict_t);
+	globals.max_edicts = game.maxentities;
+	globals.num_edicts = game.maxclients + 1;
+
+	if (game.clients)
+	{
+		for (i = 0; i < game.maxclients; i++)
+		{
+			g_edicts[i + 1].s.number = i + 1;
+			g_edicts[i + 1].client = &game.clients[i];
+		}
+	}
+}
+
 /*
 =================
 GetGameAPI
@@ -268,6 +388,8 @@ game_export_t *GetGameAPI (game_import_t *import)
 	KPX_InitStockLimits ();
 	kpx_active = false;
 	kpx_PmoveEx = NULL;
+	kpx_BeginFireScope = NULL;
+	kpx_EndFireScope = NULL;
 
 	globals.apiversion = GAME_API_VERSION;
 	globals.Init = InitGame;
@@ -297,8 +419,11 @@ game_export_t *GetGameAPI (game_import_t *import)
 
 	globals.GetNumJuniors = GetNumJuniors;
 
-	// check if the host is kpded2
-	kpded2 = !strncmp(gi.cvar("version", "", 0)->string, "kpded", 5);
+	// check if the host is kpded2 / kpxded2
+	{
+		const char *verstr = gi.cvar("version", "", 0)->string;
+		kpded2 = !strncmp(verstr, "kpded", 5) || !strncmp(verstr, "kpxded", 6);
+	}
 
 	{
 		// check if the host is a patched client
@@ -316,7 +441,7 @@ __attribute__((visibility("default")))
 game_export_ex_t *GetGameAPIEx (game_import_ex_t *import_ex)
 {
 	if (!import_ex || import_ex->apiversion != GAME_API_VERSION_KPX ||
-		import_ex->struct_size < (int)sizeof(game_import_ex_t))
+		import_ex->struct_size < (int)offsetof(game_import_ex_t, BeginFireScope))
 		return NULL;
 
 	GetGameAPI (&import_ex->base);
@@ -324,11 +449,18 @@ game_export_ex_t *GetGameAPIEx (game_import_ex_t *import_ex)
 	kpx_limits = import_ex->limits;
 	kpx_active = true;
 	kpx_PmoveEx = import_ex->PmoveEx;
+	if (import_ex->struct_size >= (int)(offsetof(game_import_ex_t, EndFireScope) + sizeof(import_ex->EndFireScope))
+		&& import_ex->BeginFireScope && import_ex->EndFireScope)
+	{
+		kpx_BeginFireScope = import_ex->BeginFireScope;
+		kpx_EndFireScope = import_ex->EndFireScope;
+	}
 
 	globals_ex.apiversion = GAME_API_VERSION_KPX;
 	globals_ex.struct_size = (int)sizeof(game_export_ex_t);
 	globals_ex.kpx_flags = GMF_KPX_LIMITS | GMF_KPX_COORD32;
 	globals_ex.client_pmove_ex_offset = (int)offsetof(gclient_t, kpx_pmove);
+	globals_ex.SetLevelMode = KPX_SetLevelMode;
 
 	return &globals_ex;
 }

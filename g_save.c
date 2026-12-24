@@ -246,7 +246,7 @@ void InitGame (void)
 //	coop = gi.cvar ("coop", "0", CVAR_LATCH);
 
 	// JOSEPH 16-OCT-98
-	if (kpx_active)
+	if (kpx_active && !kpx_BeginFireScope)
 	{
 		char default_maxent[16];
 		Com_sprintf(default_maxent, sizeof(default_maxent), "%i", kpx_limits.max_edicts);
@@ -382,8 +382,11 @@ void InitGame (void)
 	game.maxentities = maxentities->value;
 	if (kpx_active)
 	{
-		if (game.maxentities > kpx_limits.max_edicts)
-			game.maxentities = kpx_limits.max_edicts;
+		int cap = kpx_BeginFireScope ? MAX_EDICTS : kpx_limits.max_edicts;
+		if (cap < MAX_EDICTS)
+			cap = MAX_EDICTS;
+		if (game.maxentities > cap)
+			game.maxentities = cap;
 		if (game.maxentities < MAX_EDICTS)
 			game.maxentities = MAX_EDICTS;
 	}
@@ -411,6 +414,11 @@ void InitGame (void)
 	framerate = 10;
 	if (kpded2)
 	{
+		cvar_t *sv_feat_cvar = gi.cvar("sv_features", "", 0);
+		int sv_feat = sv_feat_cvar ? (int)sv_feat_cvar->value : 0;
+		int g_feat = GMF_CLIENTPOV | GMF_CLIENTNOENTS | GMF_WANT_ALL_DISCONNECTS
+			| GMF_WANT_COUNTRY | GMF_VARIABLE_FPS | (teamplay->value ? GMF_CLIENTTEAM : 0);
+
 		/*
 			enable kpded2 features:
 			GMF_CLIENTNOENTS - removes everything when spectating is disabled
@@ -419,21 +427,36 @@ void InitGame (void)
 			GMF_VARIABLE_FPS - supports variable server FPS (sv_fps)
 			GMF_WANT_ALL_DISCONNECTS - cancelled connection notifications
 			GMF_WANT_COUNTRY - receive country info in ClientConnect
+			GMF_KPX_ANTILAG_SCOPE - explicit BeginFireScope / EndFireScope around hitscan + MDX_HitCheck
 		*/
-		gi.cvar_forceset("g_features", va("%d", GMF_CLIENTPOV | GMF_CLIENTNOENTS | GMF_WANT_ALL_DISCONNECTS
-			| GMF_WANT_COUNTRY | GMF_VARIABLE_FPS | (teamplay->value ? GMF_CLIENTTEAM : 0)));
+		if (kpx_BeginFireScope && kpx_EndFireScope && (sv_feat & GMF_KPX_ANTILAG_SCOPE))
+		{
+			g_feat |= GMF_KPX_ANTILAG_SCOPE;
+		}
+		else
+		{
+			kpx_BeginFireScope = NULL;
+			kpx_EndFireScope = NULL;
+		}
 
-		if ((int)gi.cvar("sv_features", "", 0)->value & GMF_VARIABLE_FPS)
+		gi.cvar_forceset("g_features", va("%d", g_feat));
+
+		if (sv_feat & GMF_VARIABLE_FPS)
 			framerate = gi.cvar("sv_fps", "10", CVAR_LATCH)->value;
 
 		sv_antilag = gi.cvar("sv_antilag", NULL, 0);
 	}
-	else if (patched >= 11)
+	else
 	{
-		// enable variable FPS when hosted by a supporting patched client
-		cvar_t *sv_fps = gi.cvar("sv_fps", NULL, CVAR_LATCH);
-		if (sv_fps)
-			framerate = sv_fps->value;
+		kpx_BeginFireScope = NULL;
+		kpx_EndFireScope = NULL;
+		if (patched >= 11)
+		{
+			// enable variable FPS when hosted by a supporting patched client
+			cvar_t *sv_fps = gi.cvar("sv_fps", NULL, CVAR_LATCH);
+			if (sv_fps)
+				framerate = sv_fps->value;
+		}
 	}
 	frametime = 1.0 / framerate;
 	if (!sv_antilag)

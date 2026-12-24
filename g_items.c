@@ -247,7 +247,7 @@ void KPX_ItemIconBasename (edict_t *ent, char *out, size_t out_sz)
 
 	while (*src == '/' || *src == '\\')
 		src++;
-	if (!_strnicmp (src, "pics/", 5) || !_strnicmp (src, "pics\\", 5))
+	if (!Q_strncasecmp (src, "pics/", 5) || !Q_strncasecmp (src, "pics\\", 5))
 		src += 5;
 	while (*src && *src != ' ' && *src != '\t' && *src != '\r' && *src != '\n' && n + 1 < out_sz)
 	{
