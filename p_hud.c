@@ -566,7 +566,7 @@ void MoveClientToIntermission (edict_t *ent)
 	ent->client->chase_target = NULL;
 	ent->client->newweapon = ent->client->pers.weapon = NULL;
 	ChangeWeapon (ent);
-	Think_FlashLight(ent);
+	G_ClearClientFlashlight (ent);
 }
 
 /*
@@ -689,6 +689,12 @@ void BeginIntermission (edict_t *targ)
 	}
 */
 	level.intermissiontime = level.time;
+	for (i = 0; i < maxclients->value; i++)
+	{
+		client = g_edicts + 1 + i;
+		if (client->inuse)
+			G_ClearClientFlashlight (client);
+	}
 	KPX_BagmanIntermission ();
 
 	level.changemap = (targ ? targ->map : "");

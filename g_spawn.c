@@ -1165,7 +1165,10 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 
 	// set client fields on player ents
 	for (i=0 ; i<game.maxclients ; i++)
+	{
 		g_edicts[i+1].client = game.clients + i;
+		game.clients[i].flashlight = NULL;
+	}
 
 	ent = NULL;
 	inhibit = 0;

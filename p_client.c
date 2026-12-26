@@ -624,6 +624,7 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 	self->client->weapon_sound = 0;
 	KPX_ClearDoorHold (self);
 	KPX_DoorClearOpener (self);
+	G_ClearClientFlashlight (self);
 
 	self->maxs[2] = -4;
 
@@ -1351,6 +1352,7 @@ void PutClientInServer (edict_t *ent)
 	ent->name_index = -1;
 
 	// clear everything but the persistant data (and KPX cross-spawn tail fields)
+	G_ClearClientFlashlight (ent);
 	{
 		qboolean	saved_pnas = client->kpx_pnas;
 		qboolean	saved_kpx_client = client->kpx_client;
@@ -2218,6 +2220,7 @@ qboolean ClientConnect (edict_t *ent, char *userinfo)
 	int j;
 
 	ent->inuse = false;
+	KPX_VRResetClientSlot (ent);
 	ent->flags = 0;
 
 	// check to see if they are on the banned IP list
@@ -2342,6 +2345,9 @@ void ClientDisconnect (edict_t *ent)
 
 	if (!ent->client->pers.connected)
 		return;
+
+	G_ClearClientFlashlight (ent);
+	KPX_VRResetClientSlot (ent);
 
 	if (ent->inuse)
 	{
