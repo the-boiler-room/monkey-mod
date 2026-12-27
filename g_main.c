@@ -821,13 +821,15 @@ void G_RunFrame (void)
 				ent->onfiretime = 0;
 			}
 
-			// On fire
-			if (ent->onfiretime < 0)
+			// On fire (paced to 10 Hz keyframes so sv_fps > 10 keeps stock burn & ignition timing)
+			if (IsKeyFrame())
 			{
-				ent->onfiretime++;
-			}
-			else if (ent->onfiretime > 0)
-			{
+				if (ent->onfiretime < 0)
+				{
+					ent->onfiretime++;
+				}
+				else if (ent->onfiretime > 0)
+				{
 				vec3_t	point, org, dir;
 				int		i,j;
 				float	dist;
@@ -947,6 +949,7 @@ void G_RunFrame (void)
 						gi.multicast (ent->s.origin, MULTICAST_PVS);
 					}
 
+				}
 				}
 			}
 		}

@@ -2241,6 +2241,7 @@ void FlameJunc_Think( edict_t *self )
 {
 	vec3_t	oldorg;
 	trace_t tr;
+	float	flame_radius = self->dmg_radius;
 
 	// do the damage before moving so that the initial position isn't missed
 //	if (self->biketime < level.time)
@@ -2258,6 +2259,7 @@ void FlameJunc_Think( edict_t *self )
 				radius = 48.0f + age * 40.0f;
 				if (radius > 84.0f) radius = 84.0f;
 			}
+			flame_radius = radius;
 			T_RadiusDamage(self, self->owner, self->dmg * (deathmatch_value ? 3 : 1), NULL, radius, MOD_FLAMETHROWER);
 		}
 		self->dmg_radius = 128;
@@ -2283,11 +2285,21 @@ void FlameJunc_Think( edict_t *self )
 	{
 		vec3_t fdir;
 		VectorNormalize2 (self->velocity, fdir);
-		T_Damage (tr.ent, self, self->owner, fdir, tr.endpos, tr.plane.normal,
-			self->dmg * (deathmatch_value ? 3 : 1), 0, 0, MOD_FLAMETHROWER);
+		if ((tr.ent->client || (tr.ent->svflags & SVF_MONSTER)) && tr.ent->health > 0)
+		{
+			/* Only ignite/damage if outside T_RadiusDamage sphere above so we don't double-hit on the same tick. */
+			if (VectorDistance (oldorg, tr.ent->s.origin) > flame_radius)
+				G_ApplyFlameIgnition (tr.ent, self, self->owner, fdir,
+					(float)(self->dmg * (deathmatch_value ? 3 : 1)), 0.85f, MOD_FLAMETHROWER);
+		}
+		else
+		{
+			T_Damage (tr.ent, self, self->owner, fdir, tr.endpos, tr.plane.normal,
+				self->dmg * (deathmatch_value ? 3 : 1), 0, 0, MOD_FLAMETHROWER);
+		}
 	}
 
-	if (tr.fraction < 1)
+	if (tr.fraction < 1 && !(sv_flame_hit && sv_flame_hit->value && tr.ent && (tr.ent->client || (tr.ent->svflags & SVF_MONSTER))))
 	{	// copied from ClipVelocity()
 		#define	STOP_EPSILON	0.1
 
@@ -2447,8 +2459,12 @@ skip_selfdamage:
 			if (los.fraction < 1.0f && los.ent != cand)
 				continue;
 
-			T_Damage (cand, self, self, xforward, cpos, vec3_origin,
-				damage * (deathmatch_value ? 3 : 1), kick, 0, mod);
+			{
+				float heat = 1.0f - (cdist / 156.0f);
+				if (heat < 0.35f) heat = 0.35f;
+				G_ApplyFlameIgnition (cand, self, self, xforward,
+					(float)(damage * (deathmatch_value ? 3 : 1)), heat, mod);
+			}
 		}
 	}
 
