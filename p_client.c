@@ -2424,6 +2424,22 @@ skiplist:
 
 	ent->classname = "disconnected";
 	ent->client->pers.connected = 0;
+
+	if (!(kpded2 && ent->client->ping < 0))
+	{
+		int humans = 0;
+		for (i = 1; i <= maxclients->value; i++)
+		{
+			edict_t *other = g_edicts + i;
+			if (other != ent && other->client && other->client->pers.connected)
+			{
+				humans++;
+				break;
+			}
+		}
+		if (!humans)
+			ResetServer(true);
+	}
 }
 
 //==============================================================
